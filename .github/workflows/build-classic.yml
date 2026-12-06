@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLASSIC_ASSETS_URL: "https://aka.doubaocdn.com/s/nq1xLEZ8zx"
+  CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v6/classic-assets.zip"
 
 jobs:
   build:
@@ -30,7 +30,10 @@ jobs:
       - name: 下载古早版资源包
         run: |
           mkdir -p classic/Assets
-          curl -L --fail --retry 3 -o /tmp/classic-assets.zip "$CLASSIC_ASSETS_URL"
+          curl -L --fail --retry 5 --retry-delay 3 --connect-timeout 30 --max-time 900 \
+            --speed-limit 10240 --speed-time 60 \
+            -o /tmp/classic-assets.zip "$CLASSIC_ASSETS_URL"
+          ls -lh /tmp/classic-assets.zip
           unzip -o -q /tmp/classic-assets.zip -d classic/Assets
           ls classic/Assets | head -20
 
