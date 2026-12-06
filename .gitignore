@@ -1,0 +1,9 @@
+build/
+.cache/
+libnode/
+WorldOL.xcodeproj/
+*.xcuserstate
+.DS_Store
+
+# 游戏资源以 game.zip 形式提交，解压出来的目录不入库
+game/
