@@ -52,8 +52,6 @@ final class MapSceneView: UIView {
             scrollView.zoomScale = scale
         }
     }
-
-    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 }
 
 extension MapSceneView: UIScrollViewDelegate {
