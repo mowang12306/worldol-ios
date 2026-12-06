@@ -47,8 +47,9 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 
     [UIApplication sharedApplication].idleTimerDisabled = YES;
 
-    self.layoutMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"worldolLayoutMode"];
-    if (self.layoutMode < 0 || self.layoutMode > 2) { self.layoutMode = 0; }
+    NSInteger storedMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"worldolLayoutMode"];  // 存的是 mode+1，0 表示没设置过
+    self.layoutMode = (storedMode == 0) ? 1 : (storedMode - 1);
+    if (self.layoutMode < 0 || self.layoutMode > 2) { self.layoutMode = 1; }
 
     // 双指长按切换画面呈现方式（不拦游戏点击）：9:16 完整 → 拉伸铺满 → 裁边铺满
     UILongPressGestureRecognizer *cycle = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onCycleLayout:)];
@@ -131,9 +132,9 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 - (void)onCycleLayout:(UILongPressGestureRecognizer *)gesture {
     if (gesture.state != UIGestureRecognizerStateBegan) { return; }
     self.layoutMode = (self.layoutMode + 1) % 3;
-    [[NSUserDefaults standardUserDefaults] setInteger:self.layoutMode forKey:@"worldolLayoutMode"];
+    [[NSUserDefaults standardUserDefaults] setInteger:(self.layoutMode + 1) forKey:@"worldolLayoutMode"];
 
-    NSString *text = @[ @"画面：完整显示（9:16）", @"画面：拉伸铺满", @"画面：裁边铺满" ][self.layoutMode];
+    NSString *text = @[ @"画面：9:16 完整显示", @"画面：铺满（推荐）", @"画面：裁边铺满" ][self.layoutMode];
     if (!self.hintLabel) {
         UILabel *hint = [UILabel new];
         hint.textAlignment = NSTextAlignmentCenter;
