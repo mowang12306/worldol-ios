@@ -23,9 +23,10 @@ jobs:
         run: |
           sw_vers
           xcodebuild -version
+          chmod +x scripts/*.sh build-ipa.sh || true
 
       - name: 准备游戏资源（game/ 或 game.zip 或从 APK 解包）
-        run: ./scripts/unpack-game.sh
+        run: bash ./scripts/unpack-game.sh
 
       - name: 缓存 NodeMobile
         uses: actions/cache@v4
@@ -34,13 +35,13 @@ jobs:
           key: nodejs-mobile-18.20.4-ios
 
       - name: 准备 NodeMobile 运行时
-        run: ./scripts/fetch-nodejs-mobile.sh
+        run: bash ./scripts/fetch-nodejs-mobile.sh
 
       - name: 安装 xcodegen
         run: brew install xcodegen
 
       - name: 编译并打包 IPA
-        run: ./build-ipa.sh
+        run: bash ./build-ipa.sh
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
