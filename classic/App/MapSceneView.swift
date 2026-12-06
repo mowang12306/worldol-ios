@@ -1,22 +1,52 @@
 import UIKit
 
-/// 地图场景视图：按 maps305/<id>.json 的 layers/obj 记录，用 tiles/<id>.png 运行时合成。
+/// 场景页：包住 MapSceneView，负责标题和缩放提示。
+final class MapSceneViewController: UIViewController {
+
+    private let mapID: String
+    private var scene: MapSceneView!
+
+    init(mapID: String) {
+        self.mapID = mapID
+        super.init(nibName: nil, bundle: nil)
+        title = "地图 \(mapID)"
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
+        scene = MapSceneView(mapID: mapID)
+        scene.frame = view.bounds
+        scene.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(scene)
+    }
+
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+}
+
+/// 地图场景视图：按 maps305/<id>.json 的 tiles + layers/obj 记录，用 tiles/<id>.png 运行时合成。
 /// 数据与资源都来自古早版 APK，不是重绘。
 final class MapSceneView: UIView {
 
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
     private let hud = UILabel()
+    private var didFit = false
 
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = UIColor(red: 0.09, green: 0.09, blue: 0.11, alpha: 1)
+    init(mapID: String) {
+        super.init(frame: .zero)
+        backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
 
         scrollView.frame = bounds
         scrollView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        scrollView.maximumZoomScale = 2.0
-        scrollView.minimumZoomScale = 0.5
+        scrollView.maximumZoomScale = 3.0
+        scrollView.minimumZoomScale = 0.3
         scrollView.bouncesZoom = true
+        scrollView.showsHorizontalScrollIndicator = false
+        scrollView.showsVerticalScrollIndicator = false
+        scrollView.decelerationRate = .fast
         scrollView.delegate = self
         addSubview(scrollView)
 
@@ -24,17 +54,17 @@ final class MapSceneView: UIView {
         scrollView.addSubview(imageView)
 
         hud.textColor = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
-        hud.font = UIFont.monospacedSystemFont(ofSize: 11, weight: .regular)
+        hud.font = UIFont.monospacedSystemFont(ofSize: 10, weight: .regular)
         hud.numberOfLines = 2
-        hud.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.9)
+        hud.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.85)
         addSubview(hud)
 
-        if let img = MapRenderer.render(mapID: "100") {
+        if let img = MapRenderer.render(mapID: mapID) {
             imageView.image = img
             imageView.frame = CGRect(origin: .zero, size: img.size)
             scrollView.contentSize = img.size
-            hud.text = "  地图 100 · \(Int(img.size.width))×\(Int(img.size.height)) · 运行时合成"
-            setNeedsLayout()
+            let info = MapRenderer.info(mapID: mapID)
+            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件 · 双指缩放"
         } else {
             hud.text = "  地图资源缺失"
         }
@@ -44,13 +74,17 @@ final class MapSceneView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        hud.frame = CGRect(x: 0, y: safeAreaInsets.top, width: bounds.width, height: 34)
-        scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 34, left: 0, bottom: safeAreaInsets.bottom, right: 0)
-        if let img = imageView.image, scrollView.zoomScale == 1.0, scrollView.contentOffset == .zero {
-            let scale = bounds.width / img.size.width
-            scrollView.minimumZoomScale = scale
-            scrollView.zoomScale = scale
-        }
+        scrollView.frame = bounds
+        hud.frame = CGRect(x: 0, y: safeAreaInsets.top, width: bounds.width, height: 30)
+        guard let img = imageView.image, !didFit, bounds.width > 0 else { return }
+        didFit = true
+        let fit = bounds.width / img.size.width
+        scrollView.minimumZoomScale = min(fit, 1.0)
+        scrollView.zoomScale = max(fit, 0.3)
+        scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 30,
+                                               left: 0,
+                                               bottom: safeAreaInsets.bottom,
+                                               right: 0)
     }
 }
 
@@ -60,10 +94,45 @@ extension MapSceneView: UIScrollViewDelegate {
 
 enum MapRenderer {
 
+    struct Info {
+        var size: CGSize = .zero
+        var objects: Int = 0
+        var tiles: Int = 0
+    }
+
+    private static var dir: URL? {
+        Bundle.main.url(forResource: "maps", withExtension: nil, subdirectory: "Assets")
+    }
+
+    static func availableMapIDs() -> [String] {
+        guard let dir = dir,
+              let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        return files
+            .filter { $0.hasSuffix(".json") }
+            .map { ($0 as NSString).deletingPathExtension }
+            .sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+    }
+
+    private static func load(mapID: String) -> [String: Any]? {
+        guard let dir = dir else { return nil }
+        let url = dir.appendingPathComponent("\(mapID).json")
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    static func info(mapID: String) -> Info {
+        var out = Info()
+        guard let root = load(mapID: mapID) else { return out }
+        out.size = CGSize(width: (root["mW"] as? Int) ?? 720, height: (root["mH"] as? Int) ?? 960)
+        out.tiles = (root["tiles"] as? [[Any]])?.count ?? 0
+        if let layers = root["layers"] as? [[String: Any]] {
+            for l in layers { out.objects += (l["obj"] as? [[Any]])?.count ?? 0 }
+        }
+        return out
+    }
+
     static func render(mapID: String) -> UIImage? {
-        guard let url = Bundle.main.url(forResource: mapID, withExtension: "json", subdirectory: "Assets/maps"),
-              let data = try? Data(contentsOf: url),
-              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        guard let root = load(mapID: mapID) else { return nil }
 
         let mW = (root["mW"] as? Int) ?? 720
         let mH = (root["mH"] as? Int) ?? 960
@@ -87,9 +156,20 @@ enum MapRenderer {
         }
 
         let image = renderer.image { ctx in
-            UIColor(red: 0.15, green: 0.20, blue: 0.15, alpha: 1).setFill()
+            UIColor(red: 0.11, green: 0.10, blue: 0.07, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
             let cg = ctx.cgContext
+
+            // 地面/地表补丁（maps305 的 tiles 表：[资源id, 变体, 列, 行]）
+            if let tiles = root["tiles"] as? [[Any]] {
+                for t in tiles where t.count >= 4 {
+                    guard let img = tile(String(describing: t[0])),
+                          let col = num(t[2]), let row = num(t[3]) else { continue }
+                    let rect = CGRect(x: col * 24, y: row * 24, width: img.size.width, height: img.size.height)
+                    img.draw(in: rect)
+                    drawn += 1
+                }
+            }
 
             if let layers = root["layers"] as? [[String: Any]] {
                 for layer in layers {
@@ -116,7 +196,7 @@ enum MapRenderer {
                 }
             }
         }
-        print("map \(mapID): \(drawn) objects, \(cache.count) tiles")
+        print("map \(mapID): \(drawn) draws, \(cache.count) tiles")
         return image
     }
 
