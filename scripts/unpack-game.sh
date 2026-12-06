@@ -24,8 +24,22 @@ if [ -n "$APK_URL" ]; then
   echo "下载 APK：$APK_URL"
   curl -fL --retry 3 --retry-delay 2 --connect-timeout 30 -o .cache/worldol.apk "$APK_URL"
   ls -lh .cache/worldol.apk
-  unzip -q -o .cache/worldol.apk assets/game.zip -d .cache
-  unzip -q -o .cache/game.zip -d game
+
+  # -j 去掉目录层级，直接把 assets/game.zip 落到 .cache/
+  unzip -q -o -j .cache/worldol.apk "assets/game.zip" -d .cache || true
+  GZ=""
+  if [ -f ".cache/game.zip" ]; then
+    GZ=".cache/game.zip"
+  elif [ -f ".cache/assets/game.zip" ]; then
+    GZ=".cache/assets/game.zip"
+  fi
+  if [ -z "$GZ" ]; then
+    echo "APK 里没找到 assets/game.zip" >&2
+    unzip -l .cache/worldol.apk | grep -i 'game.zip' >&2 || true
+    exit 1
+  fi
+  ls -lh "$GZ"
+  unzip -q -o "$GZ" -d game
   echo "OK ← APK 解包完成（$(find game -type f | wc -l | tr -d ' ') 个文件）"
   exit 0
 fi
