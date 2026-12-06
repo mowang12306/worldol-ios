@@ -51,6 +51,7 @@ final class MapSceneView: UIView {
     private var character: CharacterView?
     private let bar = UIStackView()
     private let bar2 = UIStackView()
+    private var uiButton: UIButton?
     private var didFit = false
     private let mapID: String
     private let allMaps = MapRenderer.availableMapIDs()
@@ -99,6 +100,12 @@ final class MapSceneView: UIView {
     @objc private func cycleMusic() {
         BGMPlayer.shared.next()
         updateHUD()
+    }
+
+    @objc private func openUI() {
+        let vc = UIListViewController()
+        vc.modalPresentationStyle = .fullScreen
+        window?.rootViewController?.present(vc, animated: true)
     }
 
     private func updateHUD() {
@@ -180,6 +187,16 @@ final class MapSceneView: UIView {
               actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap)])
         addSubview(bar2)
         addSubview(bar)
+
+        let ui = UIButton(type: .system)
+        ui.setTitle("界面", for: .normal)
+        ui.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
+        ui.setTitleColor(.white, for: .normal)
+        ui.backgroundColor = UIColor(red: 0.35, green: 0.24, blue: 0.10, alpha: 0.92)
+        ui.layer.cornerRadius = 6
+        ui.addTarget(self, action: #selector(openUI), for: .touchUpInside)
+        uiButton = ui
+        addSubview(ui)
     }
 
     private func style(_ stack: UIStackView, titles: [String], actions: [Selector]) {
@@ -207,6 +224,7 @@ final class MapSceneView: UIView {
         let bottom = bounds.height - safeAreaInsets.bottom
         bar.frame = CGRect(x: 0, y: bottom - barH, width: bounds.width, height: barH)
         bar2.frame = CGRect(x: 0, y: bottom - barH * 2 - 4, width: bounds.width, height: barH)
+        uiButton?.frame = CGRect(x: bounds.width - 72, y: safeAreaInsets.top + 36, width: 60, height: 28)
         guard let img = imageView.image, bounds.width > 0 else { return }
         scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 32,
                                               left: 0,

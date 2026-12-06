@@ -1,0 +1,207 @@
+import UIKit
+
+/// assets/common/<id>.png + <id>.fr 的图集（ImageSet）
+final class ImageSetRes {
+    let image: UIImage?
+    let cg: CGImage?
+    /// (碎片 id, x, y, w, h)
+    let frags: [(Int, Int, Int, Int, Int)]
+
+    private static var cache: [Int: ImageSetRes] = [:]
+
+    static func get(_ id: Int) -> ImageSetRes? {
+        if let c = cache[id] { return c }
+        guard let dir = Bundle.main.url(forResource: "common", withExtension: nil, subdirectory: "Assets") else { return nil }
+        let png = dir.appendingPathComponent("\(id).png")
+        let fr = dir.appendingPathComponent("\(id).fr")
+        guard FileManager.default.fileExists(atPath: fr.path) else { return nil }
+        let r = ImageSetRes(png: png, fr: fr)
+        cache[id] = r
+        return r
+    }
+
+    private init(png: URL, fr: URL) {
+        image = UIImage(contentsOfFile: png.path)
+        cg = image?.cgImage
+        var out: [(Int, Int, Int, Int, Int)] = []
+        if let d = try? Data(contentsOf: fr) {
+            let b = [UInt8](d)
+            if b.count > 0 {
+                let n = Int(b[0])
+                if n > 0 && b.count == 1 + n * 9 {
+                    for i in 0..<n {
+                        let o = 1 + i * 9
+                        let pid = Int(Int8(bitPattern: b[o]))
+                        let x = Int(Int16(bitPattern: UInt16(b[o + 1]) << 8 | UInt16(b[o + 2])))
+                        let y = Int(Int16(bitPattern: UInt16(b[o + 3]) << 8 | UInt16(b[o + 4])))
+                        let w = Int(Int16(bitPattern: UInt16(b[o + 5]) << 8 | UInt16(b[o + 6])))
+                        let h = Int(Int16(bitPattern: UInt16(b[o + 7]) << 8 | UInt16(b[o + 8])))
+                        out.append((pid, x, y, w, h))
+                    }
+                } else if n > 0 && b.count == 1 + n * 5 {
+                    for i in 0..<n {
+                        let o = 1 + i * 5
+                        out.append((Int(Int8(bitPattern: b[o])), Int(Int8(bitPattern: b[o + 1])),
+                                    Int(Int8(bitPattern: b[o + 2])), Int(Int8(bitPattern: b[o + 3])),
+                                    Int(Int8(bitPattern: b[o + 4]))))
+                    }
+                }
+            }
+        }
+        frags = out
+    }
+
+    func frame(_ idx: Int) -> CGImage? {
+        guard let cg = cg, idx >= 0, idx < frags.count else { return nil }
+        let (_, x, y, w, h) = frags[idx]
+        guard w > 0, h > 0 else { return nil }
+        return cg.cropping(to: CGRect(x: x, y: y, width: w, height: h))
+    }
+}
+
+/// 把 .ui 控件树画成一张图（对应 GameView.drawFrameBox / drawBoxCorner / GIcon.paint）
+enum UIRenderer {
+
+    static let screen = CGSize(width: 320, height: 480)
+
+    static func render(uiID: Int) -> UIImage? {
+        guard let dir = Bundle.main.url(forResource: "ui", withExtension: nil, subdirectory: "Assets"),
+              let data = try? Data(contentsOf: dir.appendingPathComponent("\(uiID).ui")) else { return nil }
+        let root = UIParser(data: data).parseRoot()
+
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 2
+        fmt.opaque = true
+        let r = UIGraphicsImageRenderer(size: screen, format: fmt)
+        return r.image { ctx in
+            UIColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 1).setFill()
+            ctx.fill(CGRect(origin: .zero, size: screen))
+            draw(node: root, ox: 0, oy: 0, in: ctx.cgContext)
+        }
+    }
+
+    private static func color(_ v: Int, alpha: CGFloat = 1) -> UIColor {
+        UIColor(red: CGFloat((v >> 16) & 255) / 255,
+                green: CGFloat((v >> 8) & 255) / 255,
+                blue: CGFloat(v & 255) / 255,
+                alpha: alpha)
+    }
+
+    /// MIDP anchor 位：1=HCENTER 8=RIGHT 2=VCENTER 32=BOTTOM
+    private static func origin(x: CGFloat, y: CGFloat, w: CGFloat, h: CGFloat,
+                               tw: CGFloat, th: CGFloat, anchor: Int) -> CGPoint {
+        var px = x, py = y
+        if anchor & 1 != 0 { px = x + w / 2 - tw / 2 }
+        else if anchor & 8 != 0 { px = x + w - tw }
+        if anchor & 2 != 0 { py = y + h / 2 - th / 2 }
+        else if anchor & 32 != 0 { py = y + h - th }
+        return CGPoint(x: px, y: py)
+    }
+
+    private static func blit(_ cg: CGContext, _ img: CGImage, x: CGFloat, y: CGFloat,
+                             w: CGFloat, h: CGFloat, anchor: Int) {
+        let p = origin(x: x, y: y, w: w, h: h,
+                       tw: CGFloat(img.width), th: CGFloat(img.height), anchor: anchor)
+        cg.draw(img, in: CGRect(x: p.x, y: p.y, width: CGFloat(img.width), height: CGFloat(img.height)))
+    }
+
+    private static func drawBox(_ cg: CGContext, rect: CGRect, colors: [Int],
+                                setID: Int?, top: Int, bottom: Int) {
+        guard !colors.isEmpty, rect.width > 0, rect.height > 0 else { return }
+        var x = rect.minX, y = rect.minY, w = rect.width, h = rect.height
+        var band = false
+        var k = 1
+        while k < colors.count {
+            let c = colors[k]
+            if c < 0 {
+                x += 2; y += 2; w -= 4; h -= 4
+                band = true
+                break
+            }
+            color(c).setFill()
+            cg.fill(CGRect(x: x, y: y, width: w, height: h))
+            x += 1; y += 1; w -= 2; h -= 2
+            k += 1
+        }
+        if colors[0] != -1 {
+            color(colors[0]).setFill()
+            cg.fill(CGRect(x: x, y: y, width: w, height: h))
+        }
+        guard let sid = setID, let set = ImageSetRes.get(sid) else { return }
+        if band {
+            if let t = set.frame(top) {
+                var xx = rect.minX + 8
+                while xx < rect.maxX - 8 {
+                    cg.draw(t, in: CGRect(x: xx, y: rect.minY, width: CGFloat(t.width), height: CGFloat(t.height)))
+                    xx += CGFloat(max(1, t.width))
+                }
+            }
+            if let b = set.frame(bottom) {
+                var xx = rect.minX + 8
+                while xx < rect.maxX - 8 {
+                    cg.draw(b, in: CGRect(x: xx, y: rect.maxY - CGFloat(b.height), width: CGFloat(b.width), height: CGFloat(b.height)))
+                    xx += CGFloat(max(1, b.width))
+                }
+            }
+        }
+        if top >= 0, let f = set.frame(top) {
+            blit(cg, f, x: rect.minX, y: rect.minY, w: 0, h: 0, anchor: 20)
+            blit(cg, f, x: rect.maxX, y: rect.minY, w: 0, h: 0, anchor: 24)
+        }
+        if bottom >= 0, let f = set.frame(bottom) {
+            blit(cg, f, x: rect.minX, y: rect.maxY, w: 0, h: 0, anchor: 36)
+            blit(cg, f, x: rect.maxX, y: rect.maxY, w: 0, h: 0, anchor: 40)
+        }
+    }
+
+    static func draw(node: UINode, ox: CGFloat, oy: CGFloat, in cg: CGContext) {
+        let f = node.frame
+        let ax = ox + f.minX, ay = oy + f.minY
+        let rect = CGRect(x: ax, y: ay, width: f.width, height: f.height)
+
+        switch node.type {
+        case 50, 51, 52, 53:
+            if let ld = node.lineData {
+                drawBox(cg, rect: rect, colors: ld.colors, setID: ld.set, top: ld.top, bottom: ld.bottom)
+            } else if let ct = node.colorTable {
+                drawBox(cg, rect: rect, colors: ct, setID: nil, top: -1, bottom: -1)
+            }
+        case 7:
+            if let bg = node.bgColor {
+                color(bg[0]).setFill()
+                cg.fill(rect)
+            }
+            if let fg = node.fgColor, let v = node.barValue, v.1 > 0 {
+                let ratio = min(1.0, CGFloat(v.0) / CGFloat(v.1))
+                color(fg[0]).setFill()
+                cg.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width * ratio, height: rect.height))
+            }
+        case 1:
+            if let ic = node.icon, let set = ImageSetRes.get(ic.set), let img = set.frame(ic.idx) {
+                let cx = ax + rect.width / 2 + CGFloat(node.attrs[17])
+                let cy = ay + ((ic.anchor & 2) != 0 ? rect.height / 2 : 0) + CGFloat(node.attrs[18])
+                let p = origin(x: cx, y: cy, w: 0, h: 0,
+                               tw: CGFloat(img.width), th: CGFloat(img.height), anchor: ic.anchor)
+                cg.draw(img, in: CGRect(x: p.x, y: p.y, width: CGFloat(img.width), height: CGFloat(img.height)))
+            }
+        default:
+            break
+        }
+
+        if (node.type == 4 || node.type == 5), let text = node.text, !text.isEmpty {
+            let col = node.textColors.isEmpty ? UIColor.white : color(node.textColors[0])
+            let attrs: [NSAttributedString.Key: Any] = [
+                .font: UIFont.systemFont(ofSize: 12),
+                .foregroundColor: col
+            ]
+            let size = (text as NSString).size(withAttributes: attrs)
+            (text as NSString).draw(at: CGPoint(x: ax + (rect.width - size.width) / 2,
+                                                y: ay + (rect.height - size.height) / 2),
+                                    withAttributes: attrs)
+        }
+
+        for c in node.children {
+            draw(node: c, ox: ax, oy: ay, in: cg)
+        }
+    }
+}
