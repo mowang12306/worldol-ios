@@ -224,12 +224,12 @@ final class UIParser {
         case 19:
             if isContainer.contains(t) {
                 let lib = i32()
-                let n = i32()
+                let cnt = i32()
                 let posArr = intArray()
                 var strs: [String] = []
                 for _ in 0..<count() { strs.append(utf()) }
                 _ = intArray()
-                n.batch = (lib, n, posArr, strs)
+                n.batch = (lib, cnt, posArr, strs)
             }
         case 21:
             if t == 2 { skip(12) }
