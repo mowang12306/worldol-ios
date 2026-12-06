@@ -34,6 +34,7 @@ final class MapSceneView: UIView {
     private let imageView = UIImageView()
     private let hud = UILabel()
     private var character: CharacterView?
+    private let bar = UIStackView()
     private var didFit = false
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
@@ -42,6 +43,31 @@ final class MapSceneView: UIView {
         let clamped = CGPoint(x: min(max(p.x, 0), img.size.width - 1),
                               y: min(max(p.y, 0), img.size.height - 1))
         hero.walk(to: clamped)
+        updateHUD()
+    }
+
+    @objc private func prevSprite() { shiftSprite(-1) }
+    @objc private func nextSprite() { shiftSprite(1) }
+
+    private func shiftSprite(_ delta: Int) {
+        guard let hero = character else { return }
+        let ids = SpriteCatalog.ids
+        guard !ids.isEmpty else { return }
+        let cur = SpriteCatalog.index(of: hero.spriteID) ?? 0
+        let next = (cur + delta + ids.count) % ids.count
+        hero.setSprite(ids[next])
+        updateHUD()
+    }
+
+    @objc private func cycleAnim() {
+        character?.nextAnim()
+        updateHUD()
+    }
+
+    private func updateHUD() {
+        guard let hero = character else { return }
+        let anims = hero.availableAnimIDs.map(String.init).joined(separator: "/")
+        hud.text = "  人物 \(hero.spriteID) · 动作 \(hero.currentAnimID) [\(anims)] · 共 \(SpriteCatalog.ids.count) 个精灵"
     }
 
     init(mapID: String) {
@@ -83,10 +109,30 @@ final class MapSceneView: UIView {
             scrollView.addGestureRecognizer(tap)
 
             let info = MapRenderer.info(mapID: mapID)
-            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件 · 点地图走路"
+            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件"
+            buildBar()
+            updateHUD()
         } else {
             hud.text = "  地图资源缺失"
         }
+    }
+
+    private func buildBar() {
+        bar.axis = .horizontal
+        bar.distribution = .fillEqually
+        bar.spacing = 8
+        bar.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.92)
+        let titles = ["上个精灵", "动作", "下个精灵"]
+        let actions: [Selector] = [#selector(prevSprite), #selector(cycleAnim), #selector(nextSprite)]
+        for (i, t) in titles.enumerated() {
+            let b = UIButton(type: .system)
+            b.setTitle(t, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+            b.setTitleColor(UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1), for: .normal)
+            b.addTarget(self, action: actions[i], for: .touchUpInside)
+            bar.addArrangedSubview(b)
+        }
+        addSubview(bar)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -95,6 +141,9 @@ final class MapSceneView: UIView {
         super.layoutSubviews()
         scrollView.frame = bounds
         hud.frame = CGRect(x: 0, y: safeAreaInsets.top, width: bounds.width, height: 30)
+        let barH: CGFloat = 40
+        bar.frame = CGRect(x: 0, y: bounds.height - safeAreaInsets.bottom - barH,
+                           width: bounds.width, height: barH)
         guard let img = imageView.image, !didFit, bounds.width > 0 else { return }
         didFit = true
         let fit = bounds.width / img.size.width
@@ -102,7 +151,7 @@ final class MapSceneView: UIView {
         scrollView.zoomScale = max(fit, 0.3)
         scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 30,
                                                left: 0,
-                                               bottom: safeAreaInsets.bottom,
+                                               bottom: safeAreaInsets.bottom + barH,
                                                right: 0)
     }
 }

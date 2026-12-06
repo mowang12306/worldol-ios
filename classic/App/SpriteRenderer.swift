@@ -37,6 +37,7 @@ struct SpriteModel {
     }
 
     var frameCount: Int { frames.count }
+    var animIDs: [Int] { anims.map { $0.id } }
 
     static func load(id: String) -> SpriteModel? {
         guard let dir = Bundle.main.url(forResource: "ani2", withExtension: nil, subdirectory: "Assets"),

@@ -1,15 +1,30 @@
 import UIKit
 
+/// 包内全部人物/怪物精灵（assets/ani/ani2 下的 sprite_<id>.spr）
+enum SpriteCatalog {
+    static let ids: [String] = {
+        guard let dir = Bundle.main.url(forResource: "ani2", withExtension: nil, subdirectory: "Assets"),
+              let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) else { return [] }
+        return files
+            .filter { $0.hasPrefix("sprite_") && $0.hasSuffix(".spr") }
+            .map { String($0.dropFirst(7).dropLast(4)) }
+            .sorted { (Int($0) ?? 0) < (Int($1) ?? 0) }
+    }()
+
+    static func index(of id: String) -> Int? { ids.firstIndex(of: id) }
+}
+
 /// 地图上的人物：按 .spr 的动画表逐帧播放，点地图走过去。
 final class CharacterView: UIImageView {
 
-    private let model: SpriteModel
+    private var model: SpriteModel
     private var cache: [Int: (UIImage, CGPoint)] = [:]
     private var anim: SpriteModel.Anim?
     private var animPos = 0
     private var tickInFrame = 0
     private var timer: Timer?
 
+    private(set) var spriteID: String
     /// 脚底在地图坐标系中的位置
     private(set) var feet: CGPoint
     private var target: CGPoint?
@@ -18,7 +33,9 @@ final class CharacterView: UIImageView {
     private let speed: CGFloat = 5.0      // 每 tick 移动的地图像素
 
     init(spriteID: String, feet: CGPoint) {
-        model = SpriteModel.load(id: spriteID) ?? SpriteModel.load(id: "100")!
+        let m = SpriteModel.load(id: spriteID) ?? SpriteModel.load(id: "100")!
+        self.model = m
+        self.spriteID = m.spriteID
         self.feet = feet
         super.init(frame: .zero)
         contentMode = .center
@@ -30,6 +47,9 @@ final class CharacterView: UIImageView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     deinit { timer?.invalidate() }
+
+    var currentAnimID: Int { anim?.id ?? -1 }
+    var availableAnimIDs: [Int] { model.animIDs }
 
     private func startTimer() {
         timer?.invalidate()
@@ -43,9 +63,28 @@ final class CharacterView: UIImageView {
         play(animID: 2)
     }
 
-    private func play(animID: Int) {
+    /// 切换到另一个精灵（人物浏览）
+    func setSprite(_ id: String) {
+        guard id != spriteID, let m = SpriteModel.load(id: id) else { return }
+        model = m
+        spriteID = id
+        cache.removeAll()
+        anim = nil
+        play(animID: 0)
+        applyFrame()
+    }
+
+    /// 循环播放该精灵的下一个动作
+    func nextAnim() {
+        let ids = model.animIDs
+        guard !ids.isEmpty else { return }
+        let cur = ids.firstIndex(of: anim?.id ?? ids[0]) ?? 0
+        play(animID: ids[(cur + 1) % ids.count], force: true)
+    }
+
+    private func play(animID: Int, force: Bool = false) {
         guard let a = model.anim(id: animID), a.frameIds.count > 0 else { return }
-        if anim?.id == a.id { return }
+        if !force, anim?.id == a.id { return }
         anim = a
         animPos = 0
         tickInFrame = 0
