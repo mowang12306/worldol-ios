@@ -2,9 +2,11 @@
 #import "NodeRunner.h"
 
 #import <WebKit/WebKit.h>
+#import <stdio.h>
 
 static NSString *const kServerPort = @"41875";
 static NSString *const kGameFolder = @"game";
+static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的解释器模式下可能很慢
 
 @interface GameViewController () <WKNavigationDelegate, WKUIDelegate>
 
@@ -14,10 +16,18 @@ static NSString *const kGameFolder = @"game";
 @property (nonatomic, strong) UILabel *detailLabel;
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 
+@property (nonatomic, strong) UITextView *diagView;
+@property (nonatomic, copy) NSString *diagReason;
+
 @property (nonatomic, copy) NSURL *gameRootURL;
+@property (nonatomic, copy) NSString *logPath;
 @property (nonatomic, assign) NSInteger pollCount;
 @property (nonatomic, assign) BOOL serverReady;
 @property (nonatomic, assign) BOOL nodeStarted;
+@property (nonatomic, assign) BOOL nodeFinished;
+@property (nonatomic, assign) BOOL failureShown;
+@property (nonatomic, assign) int nodeReturnCode;
+@property (nonatomic, strong) NSDate *startDate;
 
 @end
 
@@ -32,6 +42,10 @@ static NSString *const kGameFolder = @"game";
     [self buildWebView];
 
     [UIApplication sharedApplication].idleTimerDisabled = YES;
+
+    NSURL *docs = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+    NSString *logsDir = [[docs URLByAppendingPathComponent:@"logs" isDirectory:YES] path];
+    self.logPath = [logsDir stringByAppendingPathComponent:@"node.log"];
 
     __weak typeof(self) weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
@@ -55,6 +69,7 @@ static NSString *const kGameFolder = @"game";
     [super viewDidLayoutSubviews];
     self.webView.frame = self.view.bounds;
     self.splashView.frame = self.view.bounds;
+    self.diagView.frame = self.view.bounds;
 }
 
 #pragma mark - UI
@@ -64,7 +79,7 @@ static NSString *const kGameFolder = @"game";
     splash.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     splash.backgroundColor = [UIColor colorWithRed:0.043 green:0.082 blue:0.137 alpha:1.0];
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *title = [UILabel new];
     title.text = @"世界OL · 妄想";
     title.textColor = [UIColor colorWithRed:0.933 green:0.871 blue:0.698 alpha:1.0];
     title.font = [UIFont systemFontOfSize:24 weight:UIFontWeightSemibold];
@@ -76,7 +91,7 @@ static NSString *const kGameFolder = @"game";
     spinner.translatesAutoresizingMaskIntoConstraints = NO;
     [spinner startAnimating];
 
-    UILabel *status = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *status = [UILabel new];
     status.text = @"正在启动本地世界…";
     status.textColor = [UIColor colorWithRed:0.933 green:0.871 blue:0.698 alpha:0.65];
     status.font = [UIFont systemFontOfSize:14];
@@ -84,7 +99,7 @@ static NSString *const kGameFolder = @"game";
     status.numberOfLines = 0;
     status.translatesAutoresizingMaskIntoConstraints = NO;
 
-    UILabel *detail = [[UILabel alloc] initWithFrame:CGRectZero];
+    UILabel *detail = [UILabel new];
     detail.text = @" ";
     detail.textColor = [UIColor colorWithRed:0.933 green:0.871 blue:0.698 alpha:0.4];
     detail.font = [UIFont systemFontOfSize:12];
@@ -162,6 +177,123 @@ static NSString *const kGameFolder = @"game";
     });
 }
 
+#pragma mark - 诊断界面
+
+- (void)buildDiagView {
+    UITextView *tv = [[UITextView alloc] initWithFrame:self.view.bounds];
+    tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    tv.backgroundColor = [UIColor colorWithRed:0.03 green:0.05 blue:0.09 alpha:1.0];
+    tv.textColor = [UIColor colorWithRed:0.85 green:0.9 blue:0.95 alpha:1.0];
+    tv.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
+    tv.editable = NO;
+    tv.selectable = YES;
+    tv.textContainerInset = UIEdgeInsetsMake(40, 12, 40, 12);
+    tv.hidden = YES;
+    [self.view addSubview:tv];
+    self.diagView = tv;
+
+    UIButton *refresh = [UIButton buttonWithType:UIButtonTypeSystem];
+    [refresh setTitle:@"刷新日志" forState:UIControlStateNormal];
+    refresh.titleLabel.font = [UIFont systemFontOfSize:13];
+    refresh.backgroundColor = [UIColor colorWithRed:0.16 green:0.28 blue:0.42 alpha:0.95];
+    [refresh setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    refresh.layer.cornerRadius = 8;
+    refresh.frame = CGRectMake(self.view.bounds.size.width - 108, 54, 96, 34);
+    refresh.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [refresh addTarget:self action:@selector(onRefreshTap) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:refresh];
+
+    UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
+    [copy setTitle:@"复制全部" forState:UIControlStateNormal];
+    copy.titleLabel.font = [UIFont systemFontOfSize:13];
+    copy.backgroundColor = [UIColor colorWithRed:0.16 green:0.28 blue:0.42 alpha:0.95];
+    [copy setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    copy.layer.cornerRadius = 8;
+    copy.frame = CGRectMake(12, 54, 96, 34);
+    [copy addTarget:self action:@selector(onCopyTap) forControlEvents:UIControlEventTouchUpInside];
+    [self.view addSubview:copy];
+}
+
+- (void)onRefreshTap {
+    [self refreshDiagnostics:nil];
+}
+
+- (void)onCopyTap {
+    [UIPasteboard generalPasteboard].string = self.diagView.text ?: @"";
+    [self setStatus:@"日志已复制" detail:@"可以直接粘贴发出来"];
+}
+
+- (NSString *)tailOfLog {
+    NSError *error = nil;
+    NSData *data = [NSData dataWithContentsOfFile:self.logPath options:0 error:&error];
+    if (!data || data.length == 0) {
+        return @"（空文件：Node 一行输出都没有。说明 node_start 没真正跑起来，或 V8 初始化阶段就崩了）";
+    }
+    NSString *text = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!text) { text = [[NSString alloc] initWithData:data encoding:NSISOLatin1StringEncoding]; }
+    if (!text) { return @"（日志编码无法解析）"; }
+    if (text.length > 9000) {
+        text = [@"…（只保留末尾 9000 字符）\n" stringByAppendingString:[text substringFromIndex:text.length - 9000]];
+    }
+    return text;
+}
+
+- (NSString *)readVersionIn:(NSURL *)dir {
+    NSURL *url = [dir URLByAppendingPathComponent:@"VERSION"];
+    NSString *text = [NSString stringWithContentsOfURL:url encoding:NSUTF8StringEncoding error:nil];
+    return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+- (void)refreshDiagnostics:(NSString *)reason {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self refreshDiagnostics:reason]; });
+        return;
+    }
+    if (reason.length) { self.diagReason = reason; }
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSURL *docs = [[fm URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+    NSURL *bundleGame = [NSBundle.mainBundle URLForResource:kGameFolder withExtension:nil];
+    NSURL *docsGame = [docs URLByAppendingPathComponent:kGameFolder isDirectory:YES];
+    NSString *bootstrap = [[docsGame URLByAppendingPathComponent:@"ios-bootstrap.cjs"] path];
+
+    NSTimeInterval waited = self.startDate ? -[self.startDate timeIntervalSinceNow] : 0;
+
+    NSMutableString *s = [NSMutableString string];
+    [s appendString:@"世界OL iOS · 启动诊断\n"];
+    [s appendFormat:@"状态：%@\n", self.diagReason ?: @"?"];
+    [s appendFormat:@"已等待：%d 秒\n", (int)waited];
+    if (self.nodeFinished) {
+        [s appendFormat:@"node_start：已返回 %d（进程结束）\n", self.nodeReturnCode];
+    } else {
+        [s appendString:@"node_start：还没返回（Node 线程仍在跑）\n"];
+    }
+    [s appendFormat:@"包内 VERSION：%@\n", [self readVersionIn:bundleGame] ?: @"（读不到）"];
+    [s appendFormat:@"已装 VERSION：%@\n", [self readVersionIn:docsGame] ?: @"（读不到）"];
+    [s appendFormat:@"bootstrap：%@\n", [fm fileExistsAtPath:bootstrap] ? @"在位" : @"缺失"];
+    [s appendFormat:@"日志：%@\n", self.logPath];
+    [s appendString:@"\n---------- node.log 尾部 ----------\n"];
+    [s appendString:[self tailOfLog]];
+
+    self.diagView.text = s;
+    self.diagView.hidden = NO;
+    self.splashView.hidden = YES;
+    NSLog(@"[ios] 诊断：%@", self.diagReason);
+}
+
+- (void)showDiagnostics:(NSString *)reason {
+    if (self.failureShown) {
+        [self refreshDiagnostics:reason];
+        return;
+    }
+    self.failureShown = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [self.spinner stopAnimating];
+        if (!self.diagView) { [self buildDiagView]; }
+        [self refreshDiagnostics:reason];
+    });
+}
+
 #pragma mark - 资源安装（App 包 → Documents）
 
 - (BOOL)installGameIfNeeded {
@@ -175,16 +307,13 @@ static NSString *const kGameFolder = @"game";
     NSURL *target = [docs URLByAppendingPathComponent:kGameFolder isDirectory:YES];
     self.gameRootURL = target;
 
-    NSString *bundleVersion = [NSString stringWithContentsOfURL:[bundleGame URLByAppendingPathComponent:@"VERSION"]
-                                                       encoding:NSUTF8StringEncoding
-                                                          error:nil];
-    NSString *installedVersion = [NSString stringWithContentsOfURL:[target URLByAppendingPathComponent:@"VERSION"]
-                                                          encoding:NSUTF8StringEncoding
-                                                             error:nil];
+    NSString *bundleVersion = [self readVersionIn:bundleGame];
+    NSString *installedVersion = [self readVersionIn:target];
 
     // 存档写在 Documents/saves，不在 game 目录里，所以整目录替换不会丢档。
     if (installedVersion.length > 0 && bundleVersion.length > 0 && [installedVersion isEqualToString:bundleVersion]) {
         NSLog(@"[ios] 资源已安装：%@", installedVersion);
+        [self hotPatchOverlayFrom:bundleGame to:target];
         return YES;
     }
 
@@ -201,7 +330,25 @@ static NSString *const kGameFolder = @"game";
         NSLog(@"[ios] 复制资源失败 %@", error);
         return NO;
     }
+    [self hotPatchOverlayFrom:bundleGame to:target];
     return YES;
+}
+
+/// 资源目录已装好时，只把启动脚本这类小文件覆盖过去，避免为了改一行代码重拷 400MB。
+- (void)hotPatchOverlayFrom:(NSURL *)bundleGame to:(NSURL *)target {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *name in @[ @"ios-bootstrap.cjs", @"VERSION" ]) {
+        NSURL *src = [bundleGame URLByAppendingPathComponent:name];
+        if (![fm fileExistsAtPath:src.path]) { continue; }
+        NSURL *dst = [target URLByAppendingPathComponent:name];
+        NSData *srcData = [NSData dataWithContentsOfURL:src];
+        NSData *dstData = [NSData dataWithContentsOfURL:dst];
+        if (srcData.length > 0 && [srcData isEqualToData:dstData]) { continue; }
+        [fm removeItemAtURL:dst error:nil];
+        NSError *error = nil;
+        [fm copyItemAtURL:src toURL:dst error:&error];
+        NSLog(@"[ios] 覆盖 %@：%@", name, error ?: @"ok");
+    }
 }
 
 #pragma mark - Node
@@ -209,6 +356,8 @@ static NSString *const kGameFolder = @"game";
 - (void)startNode {
     if (self.nodeStarted) { return; }
     self.nodeStarted = YES;
+    self.nodeFinished = NO;
+    self.nodeReturnCode = 0;
 
     NSString *dataDir = [self.gameRootURL URLByDeletingLastPathComponent].path;
     NSString *bootstrap = [self.gameRootURL.path stringByAppendingPathComponent:@"ios-bootstrap.cjs"];
@@ -216,30 +365,54 @@ static NSString *const kGameFolder = @"game";
     setenv("WORLDOL_IOS_DATA", dataDir.UTF8String, 1);
     setenv("WORLDOL_PORT", kServerPort.UTF8String, 1);
 
+    [[NSFileManager defaultManager] createDirectoryAtPath:[self.logPath stringByDeletingLastPathComponent]
+                              withIntermediateDirectories:YES attributes:nil error:nil];
+    [[NSFileManager defaultManager] removeItemAtPath:self.logPath error:nil];
+
+    self.startDate = [NSDate date];
+
     NSArray<NSString *> *args = @[ @"node", bootstrap ];
     NSLog(@"[ios] 启动 Node：%@", args);
 
-    NSThread *thread = [[NSThread alloc] initWithTarget:self selector:@selector(runNodeWithArguments:) object:args];
+    __weak typeof(self) weakSelf = self;
+    NSString *logPath = self.logPath;
+    NSThread *thread = [[NSThread alloc] initWithBlock:^{
+        @autoreleasepool {
+            int rc = [NodeRunner startEngineWithArguments:args logPath:logPath];
+            dispatch_async(dispatch_get_main_queue(), ^{
+                typeof(weakSelf) strongSelf = weakSelf;
+                if (!strongSelf) { return; }
+                strongSelf.nodeReturnCode = rc;
+                strongSelf.nodeFinished = YES;
+                if (!strongSelf.serverReady) {
+                    [strongSelf showDiagnostics:[NSString stringWithFormat:@"Node 进程已退出（node_start 返回 %d）", rc]];
+                }
+            });
+        }
+    }];
     thread.name = @"worldol-node";
     thread.stackSize = 2 * 1024 * 1024;
     [thread start];
 }
 
-- (void)runNodeWithArguments:(NSArray<NSString *> *)args {
-    @autoreleasepool {
-        [NodeRunner startEngineWithArguments:args];
-    }
-}
-
 #pragma mark - 就绪探测
 
 - (void)pollServer {
-    if (self.serverReady) { return; }
+    if (self.serverReady || self.failureShown || !self.nodeStarted) { return; }
     self.pollCount += 1;
-    if (self.pollCount > 600) {   // 约 5 分钟
-        [self showFailure:@"本地世界启动超时" detail:@"关掉 App 重新打开试试，存档不会丢。"];
+
+    NSTimeInterval waited = self.startDate ? -[self.startDate timeIntervalSinceNow] : 0;
+    if (self.nodeFinished) {
+        [self showDiagnostics:[NSString stringWithFormat:@"Node 进程已退出（node_start 返回 %d）", self.nodeReturnCode]];
         return;
     }
+    if (waited > kStartupTimeout) {
+        [self showDiagnostics:@"等了 20 分钟，Node 没崩溃但端口始终没通"];
+        return;
+    }
+
+    [self setStatus:[NSString stringWithFormat:@"正在启动本地世界… 已等待 %d 秒", (int)waited]
+             detail:@"首次启动要起 Node，慢一点是正常的"];
 
     NSURL *probe = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%@/android-shell.js", kServerPort]];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:probe];
@@ -267,6 +440,7 @@ static NSString *const kGameFolder = @"game";
     self.serverReady = YES;
     NSLog(@"[ios] 本地服就绪，载入客户端");
     [self setStatus:@"正在载入世界…" detail:@" "];
+    self.diagView.hidden = YES;
 
     NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"http://127.0.0.1:%@/", kServerPort]];
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url];
