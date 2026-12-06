@@ -33,7 +33,16 @@ final class MapSceneView: UIView {
     private let scrollView = UIScrollView()
     private let imageView = UIImageView()
     private let hud = UILabel()
+    private var character: CharacterView?
     private var didFit = false
+
+    @objc private func handleTap(_ g: UITapGestureRecognizer) {
+        guard let hero = character, let img = imageView.image else { return }
+        let p = g.location(in: imageView)
+        let clamped = CGPoint(x: min(max(p.x, 0), img.size.width - 1),
+                              y: min(max(p.y, 0), img.size.height - 1))
+        hero.walk(to: clamped)
+    }
 
     init(mapID: String) {
         super.init(frame: .zero)
@@ -62,9 +71,19 @@ final class MapSceneView: UIView {
         if let img = MapRenderer.render(mapID: mapID) {
             imageView.image = img
             imageView.frame = CGRect(origin: .zero, size: img.size)
+            imageView.isUserInteractionEnabled = true
             scrollView.contentSize = img.size
+
+            let feet = CGPoint(x: img.size.width / 2, y: img.size.height / 2)
+            let hero = CharacterView(spriteID: "100", feet: feet)
+            imageView.addSubview(hero)
+            character = hero
+
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
+            scrollView.addGestureRecognizer(tap)
+
             let info = MapRenderer.info(mapID: mapID)
-            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件 · 双指缩放"
+            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件 · 点地图走路"
         } else {
             hud.text = "  地图资源缺失"
         }

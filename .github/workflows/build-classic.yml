@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLASSIC_ASSETS_URL: "https://aka.doubaocdn.com/s/HAMl2cqPo4"
+  CLASSIC_ASSETS_URL: "https://aka.doubaocdn.com/s/kvA1Lcdqjz"
 
 jobs:
   build:
