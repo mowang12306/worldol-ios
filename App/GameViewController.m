@@ -19,6 +19,8 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 @property (nonatomic, strong) UITextView *diagView;
 @property (nonatomic, strong) UIButton *refreshButton;
 @property (nonatomic, strong) UIButton *clipboardButton;
+@property (nonatomic, strong) UILabel *hintLabel;
+@property (nonatomic, assign) NSInteger layoutMode;   // 0=9:16 完整显示 1=拉伸铺满 2=裁边铺满
 @property (nonatomic, copy) NSString *diagReason;
 
 @property (nonatomic, copy) NSURL *gameRootURL;
@@ -44,6 +46,16 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     [self buildWebView];
 
     [UIApplication sharedApplication].idleTimerDisabled = YES;
+
+    self.layoutMode = [[NSUserDefaults standardUserDefaults] integerForKey:@"worldolLayoutMode"];
+    if (self.layoutMode < 0 || self.layoutMode > 2) { self.layoutMode = 0; }
+
+    // 双指长按切换画面呈现方式（不拦游戏点击）：9:16 完整 → 拉伸铺满 → 裁边铺满
+    UILongPressGestureRecognizer *cycle = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onCycleLayout:)];
+    cycle.numberOfTouchesRequired = 2;
+    cycle.minimumPressDuration = 0.8;
+    cycle.cancelsTouchesInView = NO;
+    [self.view addGestureRecognizer:cycle];
 
     NSURL *docs = [[[NSFileManager defaultManager] URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
     NSString *logsDir = [[docs URLByAppendingPathComponent:@"logs" isDirectory:YES] path];
@@ -72,21 +84,39 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     self.splashView.frame = self.view.bounds;
     self.diagView.frame = self.view.bounds;
 
-    // 游戏是 720×1280（9:16）设计的，手机屏幕是 9:19.5 之类的长屏。
-    // 直接把画面铺满全屏会让上下按钮超出可视区，所以按 9:16 等比放进安全区、居中，
-    // 多出来的部分留黑边（和安卓 900×1600 上的观感一致）。
+    // 游戏是 720×1280（9:16）设计的，手机是 9:19.5 之类的长屏。
+    // 三种呈现方式，默认第一种（完整显示，多出来的部分留黑），双指长按可切换。
     UIEdgeInsets safe = self.view.safeAreaInsets;
-    CGRect area = UIEdgeInsetsInsetRect(self.view.bounds, safe);
-    const CGFloat designRatio = 720.0 / 1280.0;   // 宽 / 高
+    CGRect bounds = self.view.bounds;
+    CGRect area = UIEdgeInsetsInsetRect(bounds, safe);
+    const CGFloat designW = 720.0, designH = 1280.0;
 
-    CGFloat width = area.size.width;
-    CGFloat height = width / designRatio;
-    if (height > area.size.height) {
-        height = area.size.height;
-        width = height * designRatio;
+    CGFloat x, y, width, height;
+    switch (self.layoutMode) {
+        case 1: {   // 拉伸铺满：不留黑边，画面轻微变形
+            x = area.origin.x; y = area.origin.y;
+            width = area.size.width; height = area.size.height;
+            break;
+        }
+        case 2: {   // 裁边铺满：等比放大到填满，边缘会被裁掉一点
+            CGFloat scale = MAX(area.size.width / designW, area.size.height / designH);
+            width = designW * scale; height = designH * scale;
+            x = area.origin.x + (area.size.width - width) / 2.0;
+            y = area.origin.y + (area.size.height - height) / 2.0;
+            break;
+        }
+        default: {  // 9:16 完整显示
+            width = area.size.width;
+            height = width / (designW / designH);
+            if (height > area.size.height) {
+                height = area.size.height;
+                width = height * (designW / designH);
+            }
+            x = area.origin.x + (area.size.width - width) / 2.0;
+            y = area.origin.y + (area.size.height - height) / 2.0;
+            break;
+        }
     }
-    CGFloat x = area.origin.x + (area.size.width - width) / 2.0;
-    CGFloat y = area.origin.y + (area.size.height - height) / 2.0;
     self.webView.frame = CGRectMake(round(x), round(y), round(width), round(height));
 
     if (self.refreshButton) {
@@ -94,7 +124,42 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
         self.clipboardButton.frame = CGRectMake(area.origin.x + 12, top, 96, 34);
         self.refreshButton.frame = CGRectMake(CGRectGetMaxX(area) - 108, top, 96, 34);
     }
+
+    self.hintLabel.frame = CGRectMake(0, CGRectGetMaxY(bounds) - safe.bottom - 64, CGRectGetWidth(bounds), 32);
 }
+
+- (void)onCycleLayout:(UILongPressGestureRecognizer *)gesture {
+    if (gesture.state != UIGestureRecognizerStateBegan) { return; }
+    self.layoutMode = (self.layoutMode + 1) % 3;
+    [[NSUserDefaults standardUserDefaults] setInteger:self.layoutMode forKey:@"worldolLayoutMode"];
+
+    NSString *text = @[ @"画面：完整显示（9:16）", @"画面：拉伸铺满", @"画面：裁边铺满" ][self.layoutMode];
+    if (!self.hintLabel) {
+        UILabel *hint = [UILabel new];
+        hint.textAlignment = NSTextAlignmentCenter;
+        hint.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        hint.textColor = [UIColor whiteColor];
+        hint.backgroundColor = [UIColor colorWithWhite:0 alpha:0.72];
+        hint.layer.cornerRadius = 8;
+        hint.clipsToBounds = YES;
+        hint.userInteractionEnabled = NO;
+        hint.alpha = 0;
+        [self.view addSubview:hint];
+        self.hintLabel = hint;
+    }
+    self.hintLabel.text = text;
+    [self.view setNeedsLayout];
+    [self.view layoutIfNeeded];
+
+    [UIView animateWithDuration:0.15 animations:^{ self.hintLabel.alpha = 1; } completion:^(BOOL finished) {
+        [UIView animateWithDuration:0.25 delay:1.2 options:0 animations:^{
+            self.hintLabel.alpha = 0;
+        } completion:nil];
+    }];
+}
+
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (BOOL)prefersStatusBarHidden { return NO; }
 
 #pragma mark - UI
 
