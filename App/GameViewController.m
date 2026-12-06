@@ -17,6 +17,8 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 @property (nonatomic, strong) UIActivityIndicatorView *spinner;
 
 @property (nonatomic, strong) UITextView *diagView;
+@property (nonatomic, strong) UIButton *refreshButton;
+@property (nonatomic, strong) UIButton *copyButton;
 @property (nonatomic, copy) NSString *diagReason;
 
 @property (nonatomic, copy) NSURL *gameRootURL;
@@ -67,9 +69,31 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    self.webView.frame = self.view.bounds;
     self.splashView.frame = self.view.bounds;
     self.diagView.frame = self.view.bounds;
+
+    // 游戏是 720×1280（9:16）设计的，手机屏幕是 9:19.5 之类的长屏。
+    // 直接把画面铺满全屏会让上下按钮超出可视区，所以按 9:16 等比放进安全区、居中，
+    // 多出来的部分留黑边（和安卓 900×1600 上的观感一致）。
+    UIEdgeInsets safe = self.view.safeAreaInsets;
+    CGRect area = UIEdgeInsetsInsetRect(self.view.bounds, safe);
+    const CGFloat designRatio = 720.0 / 1280.0;   // 宽 / 高
+
+    CGFloat width = area.size.width;
+    CGFloat height = width / designRatio;
+    if (height > area.size.height) {
+        height = area.size.height;
+        width = height * designRatio;
+    }
+    CGFloat x = area.origin.x + (area.size.width - width) / 2.0;
+    CGFloat y = area.origin.y + (area.size.height - height) / 2.0;
+    self.webView.frame = CGRectMake(round(x), round(y), round(width), round(height));
+
+    if (self.refreshButton) {
+        CGFloat top = safe.top + 8;
+        self.copyButton.frame = CGRectMake(area.origin.x + 12, top, 96, 34);
+        self.refreshButton.frame = CGRectMake(CGRectGetMaxX(area) - 108, top, 96, 34);
+    }
 }
 
 #pragma mark - UI
@@ -141,7 +165,6 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     config.preferences.javaScriptCanOpenWindowsAutomatically = YES;
 
     WKWebView *webView = [[WKWebView alloc] initWithFrame:self.view.bounds configuration:config];
-    webView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     webView.navigationDelegate = self;
     webView.UIDelegate = self;
     webView.opaque = NO;
@@ -198,10 +221,9 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     refresh.backgroundColor = [UIColor colorWithRed:0.16 green:0.28 blue:0.42 alpha:0.95];
     [refresh setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     refresh.layer.cornerRadius = 8;
-    refresh.frame = CGRectMake(self.view.bounds.size.width - 108, 54, 96, 34);
-    refresh.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
     [refresh addTarget:self action:@selector(onRefreshTap) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:refresh];
+    self.refreshButton = refresh;
 
     UIButton *copy = [UIButton buttonWithType:UIButtonTypeSystem];
     [copy setTitle:@"复制全部" forState:UIControlStateNormal];
@@ -209,9 +231,11 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     copy.backgroundColor = [UIColor colorWithRed:0.16 green:0.28 blue:0.42 alpha:0.95];
     [copy setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     copy.layer.cornerRadius = 8;
-    copy.frame = CGRectMake(12, 54, 96, 34);
     [copy addTarget:self action:@selector(onCopyTap) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:copy];
+    self.copyButton = copy;
+
+    [self.view setNeedsLayout];
 }
 
 - (void)onRefreshTap {
