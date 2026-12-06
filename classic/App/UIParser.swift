@@ -14,11 +14,34 @@ final class UINode {
     var bgColor: [Int]?
     var fgColor: [Int]?
     var barValue: (Int, Int)?
+    var pos: CGPoint?
+    var size: CGSize?
+    var batch: (lib: Int, count: Int, pos: [Int], strings: [String])?
     var children: [UINode] = []
 
     init(type: Int) {
         self.type = type
         attrs[19] = -1
+    }
+
+    /// 深拷贝（GWidget.getClone 的等价物），给 batchAdd 复制行模板用
+    func clone() -> UINode {
+        let n = UINode(type: type)
+        n.attrs = attrs
+        n.bounds = bounds
+        n.icon = icon
+        n.text = text
+        n.textColors = textColors
+        n.lineData = lineData
+        n.colorTable = colorTable
+        n.bgColor = bgColor
+        n.fgColor = fgColor
+        n.barValue = barValue
+        n.pos = pos
+        n.size = size
+        n.batch = batch
+        n.children = children.map { $0.clone() }
+        return n
     }
 
     var name: String {
@@ -41,9 +64,11 @@ final class UINode {
 
     /// 实际绘制矩形：优先 setBounds，其次 pos/size，最后 attrs
     var frame: CGRect {
-        if let b = bounds { return b }
-        let x = attrs[2], y = attrs[3]
-        return CGRect(x: x, y: y, width: max(0, attrs[4]), height: max(0, attrs[5]))
+        var r = bounds ?? CGRect(x: attrs[2], y: attrs[3],
+                                 width: max(0, attrs[4]), height: max(0, attrs[5]))
+        if let p = pos { r.origin = p }
+        if let s = size { r.size = s }
+        return r
     }
 }
 
@@ -110,6 +135,32 @@ final class UIParser {
         return parse()
     }
 
+    func parseFile() -> (libs: [UINode], root: UINode)? {
+        var libs: [UINode] = []
+        for _ in 0..<count() { libs.append(parse()) }
+        let root = parse()
+        UIParser.expandBatch(root, libs: libs)
+        return (libs, root)
+    }
+
+    /// 还原 GContainer.batchAdd：克隆行模板，套上文字和坐标
+    static func expandBatch(_ node: UINode, libs: [UINode]) {
+        if let bat = node.batch, bat.lib >= 0, bat.lib < libs.count, bat.count > 0 {
+            let tpl = libs[bat.lib]
+            for k in 0..<bat.count {
+                let c = tpl.clone()
+                if k < bat.strings.count, !bat.strings[k].isEmpty {
+                    c.text = bat.strings[k]
+                }
+                if 2 * k + 1 < bat.pos.count {
+                    c.pos = CGPoint(x: bat.pos[2 * k], y: bat.pos[2 * k + 1])
+                }
+                node.children.append(c)
+            }
+        }
+        for c in node.children { expandBatch(c, libs: libs) }
+    }
+
     func parse() -> UINode {
         let node = UINode(type: u8())
         for _ in 0..<count() {
@@ -139,8 +190,12 @@ final class UIParser {
             _ = intArray()
         case 4:
             skip(1)
-        case 5, 6, 7, 8, 9:
+        case 5:
+            n.pos = CGPoint(x: i32(), y: i32())
+        case 6, 7, 8:
             skip(8)
+        case 9:
+            n.size = CGSize(width: i32(), height: i32())
         case 11, 12:
             if isLinePanel.contains(t) {
                 let colors = intArray()
@@ -168,10 +223,13 @@ final class UIParser {
             if isLabel.contains(t) { _ = intArray(); skip(1) }
         case 19:
             if isContainer.contains(t) {
-                skip(8)
+                let lib = i32()
+                let n = i32()
+                let posArr = intArray()
+                var strs: [String] = []
+                for _ in 0..<count() { strs.append(utf()) }
                 _ = intArray()
-                for _ in 0..<count() { _ = utf() }
-                _ = intArray()
+                n.batch = (lib, n, posArr, strs)
             }
         case 21:
             if t == 2 { skip(12) }

@@ -66,8 +66,9 @@ enum UIRenderer {
 
     static func render(uiID: Int) -> UIImage? {
         guard let dir = Bundle.main.url(forResource: "ui", withExtension: nil, subdirectory: "Assets"),
-              let data = try? Data(contentsOf: dir.appendingPathComponent("\(uiID).ui")) else { return nil }
-        let root = UIParser(data: data).parseRoot()
+              let data = try? Data(contentsOf: dir.appendingPathComponent("\(uiID).ui")),
+              let parsed = UIParser(data: data).parseFile() else { return nil }
+        let root = parsed.root
 
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.scale = 2
