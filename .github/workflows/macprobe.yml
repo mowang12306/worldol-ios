@@ -1,0 +1,12 @@
+name: macprobe
+on:
+  workflow_dispatch:
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - run: echo ok && sw_vers && xcodebuild -version
