@@ -156,8 +156,8 @@ struct SpriteModel {
             for piece in pieces {
                 guard let atlas = atlases[piece.fid],
                       let cgImg = atlas.cgImage?.cropping(to: piece.src) else { continue }
-                let dst = CGRect(x: piece.dx - Int(piece.src.width) / 2 - minX,
-                                 y: piece.dy - Int(piece.src.height) / 2 - minY,
+                let dst = CGRect(x: CGFloat(piece.dx) - piece.src.width / 2 - CGFloat(minX),
+                                 y: CGFloat(piece.dy) - piece.src.height / 2 - CGFloat(minY),
                                  width: piece.src.width,
                                  height: piece.src.height)
                 cg.draw(cgImg, in: dst)
