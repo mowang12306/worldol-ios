@@ -28,6 +28,8 @@ final class CharacterView: UIImageView {
     /// 脚底在地图坐标系中的位置
     private(set) var feet: CGPoint
     private var target: CGPoint?
+    /// 位置变化回调（用于摄像机跟随）
+    var onStep: ((CGPoint) -> Void)?
 
     private let tickSeconds = 0.06
     private let speed: CGFloat = 5.0      // 每 tick 移动的地图像素
@@ -106,6 +108,7 @@ final class CharacterView: UIImageView {
                     transform = mirrored ? CGAffineTransform(scaleX: -1, y: 1) : .identity
                 }
             }
+            onStep?(feet)
         }
 
         guard let a = anim, a.frameIds.count > 0 else { return }

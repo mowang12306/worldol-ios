@@ -1,9 +1,9 @@
 import UIKit
 
-/// 场景页：包住 MapSceneView，负责标题和缩放提示。
+/// 场景页：包住 MapSceneView，负责标题、地图切换和原声。
 final class MapSceneViewController: UIViewController {
 
-    private let mapID: String
+    private var mapID: String
     private var scene: MapSceneView!
 
     init(mapID: String) {
@@ -17,17 +17,32 @@ final class MapSceneViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
-        scene = MapSceneView(mapID: mapID)
-        scene.frame = view.bounds
-        scene.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        view.addSubview(scene)
+        buildScene()
+        BGMPlayer.shared.play("main")
+    }
+
+    private func buildScene() {
+        scene?.removeFromSuperview()
+        let s = MapSceneView(mapID: mapID)
+        s.frame = view.bounds
+        s.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        s.onSwitchMap = { [weak self] id in self?.show(mapID: id) }
+        view.addSubview(s)
+        scene = s
+        title = "地图 \(mapID)"
+    }
+
+    private func show(mapID id: String) {
+        guard id != mapID else { return }
+        mapID = id
+        buildScene()
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 }
 
 /// 地图场景视图：按 maps305/<id>.json 的 tiles + layers/obj 记录，用 tiles/<id>.png 运行时合成。
-/// 数据与资源都来自古早版 APK，不是重绘。
+/// 人物在等轴地图上按精灵动画行走，镜头跟随；背景乐用包内 assets/music 原曲。
 final class MapSceneView: UIView {
 
     private let scrollView = UIScrollView()
@@ -35,7 +50,15 @@ final class MapSceneView: UIView {
     private let hud = UILabel()
     private var character: CharacterView?
     private let bar = UIStackView()
+    private let bar2 = UIStackView()
     private var didFit = false
+    private let mapID: String
+    private let allMaps = MapRenderer.availableMapIDs()
+
+    /// 切图回调（由控制器负责重建场景）
+    var onSwitchMap: ((String) -> Void)?
+
+    // MARK: - 交互
 
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
         guard let hero = character, let img = imageView.image else { return }
@@ -64,13 +87,45 @@ final class MapSceneView: UIView {
         updateHUD()
     }
 
+    @objc private func prevMap() { shiftMap(-1) }
+    @objc private func nextMap() { shiftMap(1) }
+
+    private func shiftMap(_ delta: Int) {
+        guard !allMaps.isEmpty, let cur = allMaps.firstIndex(of: mapID) else { return }
+        let next = (cur + delta + allMaps.count) % allMaps.count
+        onSwitchMap?(allMaps[next])
+    }
+
+    @objc private func cycleMusic() {
+        BGMPlayer.shared.next()
+        updateHUD()
+    }
+
     private func updateHUD() {
         guard let hero = character else { return }
         let anims = hero.availableAnimIDs.map(String.init).joined(separator: "/")
-        hud.text = "  人物 \(hero.spriteID) · 动作 \(hero.currentAnimID) [\(anims)] · 共 \(SpriteCatalog.ids.count) 个精灵"
+        hud.text = "  地图 \(mapID) · 人物 \(hero.spriteID) · 动作 \(hero.currentAnimID) [\(anims)] · 音乐 \(BGMPlayer.shared.trackName)\n  共 \(SpriteCatalog.ids.count) 个精灵 / \(allMaps.count) 张地图"
     }
 
+    // MARK: - 镜头
+
+    private func followHero(animated: Bool = false) {
+        guard let hero = character, let img = imageView.image else { return }
+        let z = max(scrollView.zoomScale, 0.01)
+        let vis = CGSize(width: scrollView.bounds.width / z, height: scrollView.bounds.height / z)
+        guard vis.width > 4, vis.height > 4 else { return }
+        var cx = hero.feet.x, cy = hero.feet.y - 12
+        cx = min(max(cx, vis.width / 2), max(vis.width / 2, img.size.width - vis.width / 2))
+        cy = min(max(cy, vis.height / 2), max(vis.height / 2, img.size.height - vis.height / 2))
+        let rect = CGRect(x: cx - vis.width / 2, y: cy - vis.height / 2,
+                          width: vis.width, height: vis.height)
+        scrollView.scrollRectToVisible(rect, animated: animated)
+    }
+
+    // MARK: - 构建
+
     init(mapID: String) {
+        self.mapID = mapID
         super.init(frame: .zero)
         backgroundColor = UIColor(red: 0.07, green: 0.07, blue: 0.09, alpha: 1)
 
@@ -102,6 +157,7 @@ final class MapSceneView: UIView {
 
             let feet = CGPoint(x: img.size.width / 2, y: img.size.height / 2)
             let hero = CharacterView(spriteID: "100", feet: feet)
+            hero.onStep = { [weak self] _ in self?.followHero() }
             imageView.addSubview(hero)
             character = hero
 
@@ -110,29 +166,35 @@ final class MapSceneView: UIView {
 
             let info = MapRenderer.info(mapID: mapID)
             hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件"
-            buildBar()
+            buildBars()
             updateHUD()
         } else {
             hud.text = "  地图资源缺失"
         }
     }
 
-    private func buildBar() {
-        bar.axis = .horizontal
-        bar.distribution = .fillEqually
-        bar.spacing = 8
-        bar.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.92)
-        let titles = ["上个精灵", "动作", "下个精灵"]
-        let actions: [Selector] = [#selector(prevSprite), #selector(cycleAnim), #selector(nextSprite)]
+    private func buildBars() {
+        style(bar, titles: ["上个精灵", "动作", "下个精灵"],
+              actions: [#selector(prevSprite), #selector(cycleAnim), #selector(nextSprite)])
+        style(bar2, titles: ["上张图", "音乐", "下张图"],
+              actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap)])
+        addSubview(bar2)
+        addSubview(bar)
+    }
+
+    private func style(_ stack: UIStackView, titles: [String], actions: [Selector]) {
+        stack.axis = .horizontal
+        stack.distribution = .fillEqually
+        stack.spacing = 8
+        stack.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.92)
         for (i, t) in titles.enumerated() {
             let b = UIButton(type: .system)
             b.setTitle(t, for: .normal)
             b.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
             b.setTitleColor(UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1), for: .normal)
             b.addTarget(self, action: actions[i], for: .touchUpInside)
-            bar.addArrangedSubview(b)
+            stack.addArrangedSubview(b)
         }
-        addSubview(bar)
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -140,19 +202,22 @@ final class MapSceneView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         scrollView.frame = bounds
-        hud.frame = CGRect(x: 0, y: safeAreaInsets.top, width: bounds.width, height: 30)
+        hud.frame = CGRect(x: 0, y: safeAreaInsets.top, width: bounds.width, height: 32)
         let barH: CGFloat = 40
-        bar.frame = CGRect(x: 0, y: bounds.height - safeAreaInsets.bottom - barH,
-                           width: bounds.width, height: barH)
-        guard let img = imageView.image, !didFit, bounds.width > 0 else { return }
+        let bottom = bounds.height - safeAreaInsets.bottom
+        bar.frame = CGRect(x: 0, y: bottom - barH, width: bounds.width, height: barH)
+        bar2.frame = CGRect(x: 0, y: bottom - barH * 2 - 4, width: bounds.width, height: barH)
+        guard let img = imageView.image, bounds.width > 0 else { return }
+        scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 32,
+                                              left: 0,
+                                              bottom: safeAreaInsets.bottom + barH * 2 + 8,
+                                              right: 0)
+        guard !didFit else { return }
         didFit = true
         let fit = bounds.width / img.size.width
         scrollView.minimumZoomScale = min(fit, 1.0)
         scrollView.zoomScale = max(fit, 0.3)
-        scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 30,
-                                               left: 0,
-                                               bottom: safeAreaInsets.bottom + barH,
-                                               right: 0)
+        followHero()
     }
 }
 
