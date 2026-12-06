@@ -18,7 +18,7 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 
 @property (nonatomic, strong) UITextView *diagView;
 @property (nonatomic, strong) UIButton *refreshButton;
-@property (nonatomic, strong) UIButton *copyButton;
+@property (nonatomic, strong) UIButton *copyLogButton;
 @property (nonatomic, copy) NSString *diagReason;
 
 @property (nonatomic, copy) NSURL *gameRootURL;
@@ -91,7 +91,7 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
 
     if (self.refreshButton) {
         CGFloat top = safe.top + 8;
-        self.copyButton.frame = CGRectMake(area.origin.x + 12, top, 96, 34);
+        self.copyLogButton.frame = CGRectMake(area.origin.x + 12, top, 96, 34);
         self.refreshButton.frame = CGRectMake(CGRectGetMaxX(area) - 108, top, 96, 34);
     }
 }
@@ -233,7 +233,7 @@ static const NSTimeInterval kStartupTimeout = 20 * 60;   // Node 在无 JIT 的�
     copy.layer.cornerRadius = 8;
     [copy addTarget:self action:@selector(onCopyTap) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:copy];
-    self.copyButton = copy;
+    self.copyLogButton = copy;
 
     [self.view setNeedsLayout];
 }
