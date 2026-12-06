@@ -28,6 +28,9 @@ jobs:
       - name: 准备游戏资源（game/ 或 game.zip 或从 APK 解包）
         run: bash ./scripts/unpack-game.sh
 
+      - name: 修正 small-icu 不支持的 Unicode 属性正则
+        run: python3 ./scripts/patch-unicode-regex.py game
+
       - name: 缓存 NodeMobile
         uses: actions/cache@v4
         with:
