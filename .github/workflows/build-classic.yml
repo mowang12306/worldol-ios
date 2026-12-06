@@ -1,0 +1,66 @@
+name: build-classic
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [classic]
+    paths:
+      - "classic/**"
+      - ".github/workflows/build-classic.yml"
+
+concurrency:
+  group: classic-ipa-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CLASSIC_ASSETS_URL: "https://aka.doubaocdn.com/s/KNtItHeqSq"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 环境
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: 下载古早版资源包
+        run: |
+          mkdir -p classic/Assets
+          curl -L --fail --retry 3 -o /tmp/classic-assets.zip "$CLASSIC_ASSETS_URL"
+          unzip -o -q /tmp/classic-assets.zip -d classic/Assets
+          ls classic/Assets | head -20
+
+      - name: 安装 xcodegen
+        run: brew install xcodegen
+
+      - name: 生成工程并编译（不签名）
+        run: |
+          cd classic
+          xcodegen generate
+          xcodebuild -project WorldOLClassic.xcodeproj \
+            -scheme WorldOLClassic \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            build
+
+      - name: 打包未签名 IPA
+        run: |
+          mkdir -p out/Payload
+          cp -R classic/build/Build/Products/Release-iphoneos/WorldOLClassic.app out/Payload/
+          cd out
+          zip -qry WorldOLClassic-unsigned.ipa Payload
+          ls -lh WorldOLClassic-unsigned.ipa
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: WorldOLClassic-unsigned-ipa
+          path: out/*.ipa
+          if-no-files-found: error

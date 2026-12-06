@@ -1,0 +1,48 @@
+name: WorldOLClassic
+
+options:
+  bundleIdPrefix: com.treefuture
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    ENABLE_BITCODE: NO
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  WorldOLClassic:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes:
+          - "Info.plist"
+      - path: Assets
+        type: folder
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: 世界OL
+        UILaunchScreen: {}
+        UIRequiresFullScreen: true
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIViewControllerBasedStatusBarAppearance: false
+    settings:
+      base:
+        PRODUCT_NAME: WorldOLClassic
+        PRODUCT_BUNDLE_IDENTIFIER: com.treefuture.worldol.classic
+        INFOPLIST_FILE: App/Info.plist
+        TARGETED_DEVICE_FAMILY: "1"
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        CODE_SIGN_STYLE: Manual
+        CODE_SIGNING_REQUIRED: NO
+        CODE_SIGNING_ALLOWED: NO
+        ONLY_ACTIVE_ARCH: NO
+    scheme:
+      gatherCoverageData: false
