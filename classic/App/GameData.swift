@@ -303,6 +303,17 @@ final class GameData {
         shops.first { $0.id == 2000 } ?? shops.first
     }
 
+    /// 宠物蛋名去壳后找同名宠物：先精确同名，再按包含关系取最短名
+    func pet(forEgg name: String) -> PetInfo? {
+        var base = name
+        for w in ["宠物蛋", "新手宠物", "宠物", "蛋"] { base = base.replacingOccurrences(of: w, with: "") }
+        base = base.trimmingCharacters(in: .whitespaces)
+        guard !base.isEmpty else { return nil }
+        if let exact = pets.first(where: { $0.name == base }) { return exact }
+        let cands = pets.filter { $0.name.contains(base) || base.contains($0.name) }
+        return cands.min { $0.name.count < $1.name.count }
+    }
+
     func item(id: Int) -> ItemInfo? {
         items.first { $0.id == id }
     }
@@ -351,6 +362,8 @@ final class PlayerModel {
     private(set) var bag: [(id: Int, count: Int)] = []
     /// 已装备：槽位名 -> 物品 id
     private(set) var equipped: [String: Int] = [:]
+    /// 已孵化的宠物（按宠物表 id 记）
+    private(set) var hatched: [Int] = []
     /// 出战宠物下标（-1 = 不带）
     var activePetIndex = 0
 
@@ -432,6 +445,31 @@ final class PlayerModel {
         return "买入 \(GameData.shared.item(id: id)?.name ?? "物品")，花费 \(p) 金币"
     }
 
+    /// 买蛋：直接扣钱孵化（蛋不进背包）
+    func buyEgg(item id: Int, price: Int) -> String {
+        let p = max(0, price)
+        guard coin >= p else { return "金币不足，还差 \(p - coin)" }
+        coin -= p
+        let msg = hatch(item: id)
+        save()
+        return msg + "（花费 \(p) 金币）"
+    }
+
+    /// 开蛋：按物品名找同名宠物，进宠物面板
+    func hatch(item id: Int) -> String {
+        guard let it = GameData.shared.item(id: id) else { return "物品不存在" }
+        guard let pet = GameData.shared.pet(forEgg: it.name) else {
+            addItem(id, count: 1)
+            return "买了 \(it.name)，包里没找到对应宠物，先放进背包"
+        }
+        if pets.contains(where: { $0.id == pet.id }) { return "已经有 \(pet.name) 了" }
+        guard pets.count < 12 else { return "宠物栏已满 12 只" }
+        pets.append(pet)
+        hatched.append(pet.id)
+        save()
+        return "孵化出 \(pet.name)（\(pet.grade) 阶），已进宠物面板"
+    }
+
     func addItem(_ id: Int, count: Int = 1) {
         guard count > 0 else { return }
         if let i = bag.firstIndex(where: { $0.id == id }) {
@@ -473,6 +511,7 @@ final class PlayerModel {
         if let list = d["defeated"] as? [String] { defeated = Set(list) }
         if let eq = d["equipped"] as? [String: Int] { equipped = eq }
         if let ap = d["activePet"] as? Int { activePetIndex = ap }
+        if let hs = d["hatched"] as? [Int] { hatched = hs }
         if let list = d["bag"] as? [String] {
             bag = list.compactMap { s in
                 let parts = s.split(separator: ":")
@@ -492,6 +531,7 @@ final class PlayerModel {
             "bag": bag.map { "\($0.id):\($0.count)" },
             "equipped": equipped,
             "activePet": activePetIndex,
+            "hatched": hatched,
         ]
         UserDefaults.standard.set(d, forKey: saveKey)
     }
@@ -512,6 +552,8 @@ final class PlayerModel {
         yuanbao = 126
         hpMax = 1860; hp = 1860
         mpMax = 640; mp = 640
+        hatched = []
+        pets = []
         learned = []
         buildLearned()
         bag = []
@@ -568,8 +610,14 @@ final class PlayerModel {
     private func buildPets() {
         var seen = Set<String>()
         var out: [PetInfo] = []
+        for id in hatched {
+            if let p = GameData.shared.pets.first(where: { $0.id == id }), !seen.contains(p.name) {
+                seen.insert(p.name)
+                out.append(p)
+            }
+        }
         for p in GameData.shared.pets.sorted(by: { $0.grade > $1.grade }) {
-            if out.count >= 6 { break }
+            if out.count >= 6 + hatched.count { break }
             if seen.contains(p.name) { continue }
             seen.insert(p.name)
             out.append(p)

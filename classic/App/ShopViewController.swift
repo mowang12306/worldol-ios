@@ -84,7 +84,10 @@ final class ShopViewController: UIViewController, UITableViewDataSource, UITable
         cell.name.text = it?.name ?? "物品 \(r.item)"
         cell.price.text = "\(r.price) 金币"
         cell.onBuy = { [weak self] in
-            let msg = PlayerModel.shared.buy(item: r.item, price: r.price)
+            let nm = it?.name ?? ""
+            let isEgg = nm.contains("宠物蛋") || nm.contains("新手宠物")
+            let msg = isEgg ? PlayerModel.shared.buyEgg(item: r.item, price: r.price)
+                            : PlayerModel.shared.buy(item: r.item, price: r.price)
             self?.tipLabel.text = msg
             self?.refreshCoin()
         }
