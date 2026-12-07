@@ -21,6 +21,11 @@ final class MapSceneViewController: UIViewController {
         BGMPlayer.shared.play("main")
     }
 
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        scene?.syncHeroFashion()
+    }
+
     private func buildScene() {
         scene?.removeFromSuperview()
         let s = MapSceneView(mapID: mapID)
@@ -351,6 +356,12 @@ final class MapSceneView: UIView {
         }
     }
 
+    /// 背包/装备面板关闭后，按当前时装刷新主角精灵
+    func syncHeroFashion() {
+        let want = PlayerModel.shared.fashionSpriteID ?? "100"
+        if let hero = character, hero.spriteID != want { hero.setSprite(want) }
+    }
+
     private func updateHUD() {
         guard let hero = character else { return }
         let anims = hero.availableAnimIDs.map(String.init).joined(separator: "/")
@@ -406,7 +417,8 @@ final class MapSceneView: UIView {
             scrollView.contentSize = img.size
 
             let feet = CGPoint(x: img.size.width / 2, y: img.size.height / 2)
-            let hero = CharacterView(spriteID: "100", feet: feet)
+            let startSprite = PlayerModel.shared.fashionSpriteID ?? "100"
+            let hero = CharacterView(spriteID: startSprite, feet: feet)
             hero.onStep = { [weak self] _ in self?.followHero() }
             imageView.addSubview(hero)
             character = hero

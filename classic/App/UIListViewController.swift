@@ -327,12 +327,22 @@ final class UIListViewController: UIViewController {
                                       preferredStyle: .alert)
         if it.isEquipable {
             alert.message = "\(it.info)\n\(it.equipSlot?.rawValue ?? "")  ·  战力 +\(it.equipPower)  ·  品质 \(it.grade)"
-            alert.addAction(UIAlertAction(title: "装备", style: .default) { _ in
-                let r = PlayerModel.shared.equip(it)
-                self.cache.removeValue(forKey: 2)
-                self.show()
-                self.toast(r)
-            })
+            let wornSlot = PlayerModel.shared.slotOfEquipped(it.id)
+            if let slot = wornSlot {
+                alert.addAction(UIAlertAction(title: "卸下", style: .default) { _ in
+                    let r = PlayerModel.shared.unequip(slot: slot)
+                    self.cache.removeValue(forKey: 2)
+                    self.show()
+                    self.toast(r)
+                })
+            } else {
+                alert.addAction(UIAlertAction(title: "装备", style: .default) { _ in
+                    let r = PlayerModel.shared.equip(it)
+                    self.cache.removeValue(forKey: 2)
+                    self.show()
+                    self.toast(r)
+                })
+            }
         }
         if it.type == 28 || it.name.contains("药") || it.name.contains("丹") {
             alert.addAction(UIAlertAction(title: "使用", style: .default) { _ in

@@ -89,6 +89,7 @@ enum EquipSlot: String, CaseIterable {
     case mount = "坐骑"
     case shield = "盾牌"
     case weapon = "武器"
+    case fashion = "时装"
 }
 
 extension ItemInfo {
@@ -105,6 +106,7 @@ extension ItemInfo {
         case 9: return .ring
         case 11: return .mount
         case 24: return .shield
+        case 12: return .fashion
         case 13...23: return .weapon
         default: return nil
         }
@@ -431,6 +433,27 @@ final class PlayerModel {
     /// 身上的装备战力合计
     var equipmentPower: Int {
         equipped.values.reduce(0) { $0 + (GameData.shared.item(id: $1)?.equipPower ?? 0) }
+    }
+
+    /// 当前穿着的时装（时装槽）
+    var fashionItem: ItemInfo? {
+        guard let id = equipped[EquipSlot.fashion.rawValue] else { return nil }
+        return GameData.shared.item(id: id)
+    }
+
+    /// 时装外观精灵：电玩英雄（15188/15209 共用同一套外观，对应 sprite 15188）
+    var fashionSpriteID: String? {
+        guard let it = fashionItem, it.id == 15188 || it.id == 15209 else { return nil }
+        return "15188"
+    }
+
+    /// 时装「基础生命/法力吸收」：15209 为 100/100，命中时回蓝回血
+    var fashionAbsorb: Int { fashionItem?.id == 15209 ? 100 : 0 }
+
+    /// 某物品当前装备在哪个槽位（没穿返回 nil）
+    func slotOfEquipped(_ id: Int) -> EquipSlot? {
+        guard let slotName = equipped.first(where: { $0.value == id })?.key else { return nil }
+        return EquipSlot(rawValue: slotName)
     }
 
     /// 穿装备：从背包拿走一件，旧的就回背包

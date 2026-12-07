@@ -374,6 +374,17 @@ final class BattleViewController: UIViewController {
         return max(1, Int(Double(enemyHPMax) * pct))
     }
 
+    /// 时装生命/法力吸收：命中后回 100 血、100 蓝（15209）
+    private func applyAbsorb() {
+        let absorb = PlayerModel.shared.fashionAbsorb
+        guard absorb > 0 else { return }
+        heroHP = min(heroHPMax, heroHP + absorb)
+        heroMP = min(heroMPMax, heroMP + absorb)
+        refreshHeroLabel()
+        floatDamage(absorb, at: heroFighter.center,
+                    color: UIColor(red: 0.55, green: 0.95, blue: 0.6, alpha: 1), prefix: "+")
+    }
+
     private func enemyDamage(guarded: Bool) -> Int {
         let ml = max(1, monster?.level ?? hero.level)
         let ratio = min(1.8, max(0.4, Double(ml) / Double(max(1, hero.level))))
@@ -514,6 +525,7 @@ final class BattleViewController: UIViewController {
             self.floatDamage(dmg, at: self.enemyFighter.center,
                              color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
             self.playEffect(SkillEffect.kind(forSkill: sk.name), at: self.enemyFighter.center)
+            self.applyAbsorb()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self = self else { return }
@@ -575,8 +587,16 @@ final class BattleViewController: UIViewController {
         }
     }
 
-    /// 掉落：怪物等级越高，能掉的东西越好
+    /// 掉落：怪物等级越高，能掉的东西越好；小概率掉落电玩英雄时装
     private func rollDrop() -> ItemInfo? {
+        let owned = Set(PlayerModel.shared.bag.map { $0.id })
+        let roll = Double.random(in: 0...1)
+        if roll < 0.03, !owned.contains(15209), let strong = GameData.shared.item(id: 15209) {
+            return strong
+        }
+        if roll < 0.08, !owned.contains(15188), let base = GameData.shared.item(id: 15188) {
+            return base
+        }
         guard Double.random(in: 0...1) < 0.6 else { return nil }
         let lv = monster?.level ?? 1
         let cap = min(7, max(0, lv / 18))
@@ -627,6 +647,7 @@ final class BattleViewController: UIViewController {
             self.enemyNameLabel.text = self.enemyText()
             self.updateBars()
             self.floatDamage(dmg, at: self.enemyFighter.center, color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
+            self.applyAbsorb()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) { [weak self] in
             guard let self = self, self.enemyHP > 0 else { return }
