@@ -108,6 +108,14 @@ final class MapSceneView: UIView {
         window?.rootViewController?.present(vc, animated: true)
     }
 
+    @objc private func startBattle() {
+        guard let hero = character else { return }
+        let ids = SpriteCatalog.ids.filter { $0 != hero.spriteID }
+        let enemy = ids.isEmpty ? "200" : ids[Int.random(in: 0..<ids.count)]
+        let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: enemy, place: "野外遭遇")
+        window?.rootViewController?.present(vc, animated: true)
+    }
+
     private func updateHUD() {
         guard let hero = character else { return }
         let anims = hero.availableAnimIDs.map(String.init).joined(separator: "/")
@@ -196,8 +204,9 @@ final class MapSceneView: UIView {
             b.addTarget(self, action: #selector(openPanel(_:)), for: .touchUpInside)
             bar.addArrangedSubview(b)
         }
-        style(bar2, titles: ["上张图", "音乐", "下张图", "界面"],
-              actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap), #selector(openUI)])
+        style(bar2, titles: ["上张图", "音乐", "下张图", "战斗", "界面"],
+              actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap),
+                        #selector(startBattle), #selector(openUI)])
         addSubview(bar2)
         addSubview(bar)
 
