@@ -170,6 +170,7 @@ final class BattleViewController: UIViewController {
     private let placeName: String
     private let monster: MonsterInfo?
     private let tint: UIColor?
+    private let scene: UIImage?
 
     /// 打完/逃跑的回调（true = 胜利）
     var onFinish: ((Bool) -> Void)?
@@ -182,8 +183,8 @@ final class BattleViewController: UIViewController {
     private var heroMP = 640
     private var heroMPMax = 640
 
-    private let backdrop = UIView()
-    private let ground = UIView()
+    private let backdrop = UIImageView()
+    private let ground = UIImageView()
     private var heroFighter: FighterView!
     private var enemyFighter: FighterView!
     private let heroNameLabel = UILabel()
@@ -194,11 +195,12 @@ final class BattleViewController: UIViewController {
     private let buttons = UIStackView()
     private var busy = false
 
-    init(heroSprite: String, enemySprite: String, monster: MonsterInfo?, tint: UIColor?, place: String) {
+    init(heroSprite: String, enemySprite: String, monster: MonsterInfo?, tint: UIColor?, scene: UIImage? = nil, place: String) {
         self.heroSprite = heroSprite
         self.enemySprite = enemySprite
         self.monster = monster
         self.tint = tint
+        self.scene = scene
         self.placeName = place
         super.init(nibName: nil, bundle: nil)
         if let mo = monster {
@@ -220,12 +222,33 @@ final class BattleViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
 
-        backdrop.backgroundColor = (tint ?? UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1))
-            .blend(with: UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1), ratio: 0.55)
+        backdrop.contentMode = .scaleAspectFill
+        backdrop.clipsToBounds = true
+        if let sc = scene {
+            backdrop.image = sc
+            backdrop.alpha = 0.62
+        } else {
+            backdrop.backgroundColor = (tint ?? UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1))
+                .blend(with: UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1), ratio: 0.55)
+        }
         view.addSubview(backdrop)
 
-        ground.backgroundColor = (tint ?? UIColor(red: 0.13, green: 0.17, blue: 0.12, alpha: 1))
-            .blend(with: UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1), ratio: 0.3)
+        ground.contentMode = .scaleAspectFill
+        ground.clipsToBounds = true
+        if let sc = scene {
+            ground.image = sc
+            ground.alpha = 0.85
+            let shade = UIView()
+            shade.tag = 991
+            shade.backgroundColor = UIColor(red: 0.04, green: 0.04, blue: 0.05, alpha: 0.30)
+            shade.isUserInteractionEnabled = false
+            ground.addSubview(shade)
+            shade.frame = ground.bounds
+            shade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        } else {
+            ground.backgroundColor = (tint ?? UIColor(red: 0.13, green: 0.17, blue: 0.12, alpha: 1))
+                .blend(with: UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1), ratio: 0.3)
+        }
         view.addSubview(ground)
 
         heroFighter = FighterView(spriteID: heroSprite)

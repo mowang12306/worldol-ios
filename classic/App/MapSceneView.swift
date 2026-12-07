@@ -189,7 +189,7 @@ final class MapSceneView: UIView {
         guard let hero = character else { return }
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: monster.spriteID,
                                       monster: monsterInfo[ObjectIdentifier(monster)],
-                                      tint: groundTint,
+                                      tint: groundTint, scene: sceneSnapshot(),
                                       place: "\(MapRenderer.name(mapID: mapID))")
         let key = monsterKeys[ObjectIdentifier(monster)]
         vc.onFinish = { [weak self, weak monster] win in
@@ -258,9 +258,34 @@ final class MapSceneView: UIView {
         let ids = SpriteCatalog.ids.filter { $0 != hero.spriteID }
         let enemy = ids.isEmpty ? "200" : ids[Int.random(in: 0..<ids.count)]
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: enemy,
-                                      monster: nil, tint: groundTint,
+                                      monster: nil, tint: groundTint, scene: sceneSnapshot(),
                                       place: MapRenderer.name(mapID: mapID))
         window?.rootViewController?.present(vc, animated: true)
+    }
+
+    /// 把当前镜头里看到的地图裁下来，给战斗界面当背景
+    private func sceneSnapshot(width target: CGFloat = 480) -> UIImage? {
+        guard let img = imageView.image, let cg = img.cgImage else { return nil }
+        let z = max(scrollView.zoomScale, 0.01)
+        var vis = CGRect(x: scrollView.contentOffset.x / z, y: scrollView.contentOffset.y / z,
+                         width: scrollView.bounds.width / z, height: scrollView.bounds.height / z)
+        vis = vis.intersection(CGRect(origin: .zero, size: img.size))
+        guard vis.width > 8, vis.height > 8 else { return nil }
+        let sx = CGFloat(cg.width) / max(1, img.size.width)
+        let sy = CGFloat(cg.height) / max(1, img.size.height)
+        let crop = CGRect(x: vis.minX * sx, y: vis.minY * sy,
+                          width: vis.width * sx, height: vis.height * sy).integral
+        guard crop.width >= 4, crop.height >= 4,
+              let part = cg.cropping(to: crop) else { return nil }
+        let raw = UIImage(cgImage: part)
+        let w = min(target, max(160, raw.size.width))
+        let h = w * raw.size.height / max(1, raw.size.width)
+        let fmt = UIGraphicsImageRendererFormat.default()
+        fmt.scale = 1
+        fmt.opaque = true
+        return UIGraphicsImageRenderer(size: CGSize(width: w, height: h), format: fmt).image { _ in
+            raw.draw(in: CGRect(x: 0, y: 0, width: w, height: h))
+        }
     }
 
     private func updateHUD() {
