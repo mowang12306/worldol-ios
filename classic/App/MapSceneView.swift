@@ -513,38 +513,15 @@ enum MapRenderer {
             ctx.fill(CGRect(origin: .zero, size: size))
             let cg = ctx.cgContext
 
-            // 地表底色：拿这张图自己的地形块，取中心 24×24 拼平，避免接缝
-            if let tilesArr = root["tiles"] as? [[Any]] {
-                var ids = Set<String>()
-                for t in tilesArr where !t.isEmpty {
-                    let raw = String(describing: t[0])
-                    ids.insert(raw.split(separator: "_").first.map(String.init) ?? raw)
-                }
-                var baseID = "106"
-                for g in ["369", "497", "380", "106", "384", "477", "1234", "490", "302", "416", "304"]
-                where ids.contains(g) {
-                    baseID = g
-                    break
-                }
-                if let img = tile(baseID), let cgImg = img.cgImage {
-                    let w = CGFloat(cgImg.width), h = CGFloat(cgImg.height)
-                    let cw = min(24, w), ch = min(24, h)
-                    let crop = CGRect(x: floor((w - cw) / 2), y: floor((h - ch) / 2),
-                                      width: cw, height: ch)
-                    if let part = cgImg.cropping(to: crop) {
-                        let patch = UIImage(cgImage: part)
-                        var y: CGFloat = 0
-                        while y < size.height {
-                            var x: CGFloat = 0
-                            while x < size.width {
-                                patch.draw(in: CGRect(x: x, y: y, width: cw, height: ch))
-                                x += cw
-                            }
-                            y += ch
-                        }
-                        drawn += 1
-                    }
-                }
+            // 地表底色：用这张地图自己的调色板（mappalettes）铺一层柔和起伏的地毯
+            cg.interpolationQuality = .high
+            if let ground = groundImage(mapID: mapID, size: size) {
+                ground.draw(in: CGRect(origin: .zero, size: size))
+            } else {
+                let b = groundBase(mapID: mapID)
+                UIColor(red: CGFloat(b.0) / 255, green: CGFloat(b.1) / 255,
+                        blue: CGFloat(b.2) / 255, alpha: 1).setFill()
+                ctx.fill(CGRect(origin: .zero, size: size))
             }
 
             // 地面/地表补丁（maps305 的 tiles 表：[资源id, 变体, 列, 行]）
@@ -585,6 +562,85 @@ enum MapRenderer {
         }
         print("map \(mapID): \(drawn) draws, \(cache.count) tiles")
         return image
+    }
+
+    private static var paletteCache: [String: (Double, Double, Double)] = [:]
+
+    /// 地毯底色：从 mappalettes/<地图>_<n>.bin 取 3 字节一组的调色板，用中位色作基调
+    static func groundBase(mapID: String) -> (Double, Double, Double) {
+        if let c = paletteCache[mapID] { return c }
+        var base: (Double, Double, Double) = (66, 70, 50)
+        if let dir = Bundle.main.url(forResource: "palettes", withExtension: nil, subdirectory: "Assets"),
+           let files = try? FileManager.default.contentsOfDirectory(atPath: dir.path) {
+            let cand = files.filter { $0.hasPrefix(mapID + "_") && $0.hasSuffix(".bin") }.sorted()
+            if let f = cand.first, let d = try? Data(contentsOf: dir.appendingPathComponent(f)) {
+                let b = [UInt8](d)
+                var cols: [(Int, Int, Int)] = []
+                var i = 0
+                while i + 3 <= b.count {
+                    cols.append((Int(b[i]), Int(b[i + 1]), Int(b[i + 2])))
+                    i += 3
+                }
+                if !cols.isEmpty {
+                    cols.sort { ($0.0 + $0.1 + $0.2) < ($1.0 + $1.1 + $1.2) }
+                    let m = cols[cols.count / 2]
+                    base = (Double(m.0), Double(m.1), Double(m.2))
+                }
+            }
+        }
+        paletteCache[mapID] = base
+        return base
+    }
+
+    private static func hash2(_ x: Int, _ y: Int, _ seed: UInt64) -> Double {
+        var h = UInt64(bitPattern: Int64(x &* 374761393 &+ y &* 668265263)) &+ seed &* 1442695040888963407
+        h ^= h >> 13
+        h = h &* 1274126177
+        h ^= h >> 16
+        return Double(h & 0xFFFF) / 65535.0
+    }
+
+    private static func vnoise(_ x: Double, _ y: Double, cell: Double, seed: UInt64) -> Double {
+        let gx = x / cell, gy = y / cell
+        let x0 = Int(floor(gx)), y0 = Int(floor(gy))
+        let tx = gx - Double(x0), ty = gy - Double(y0)
+        let sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty)
+        let a = hash2(x0, y0, seed), b = hash2(x0 + 1, y0, seed)
+        let c = hash2(x0, y0 + 1, seed), d = hash2(x0 + 1, y0 + 1, seed)
+        let top = a + (b - a) * sx
+        let bot = c + (d - c) * sx
+        return top + (bot - top) * sy
+    }
+
+    /// 生成一块地毯：调色板中位色 + 三层噪声起伏（低分辨率生成后放大，边缘柔和不规则）
+    static func groundImage(mapID: String, size: CGSize) -> UIImage? {
+        let base = groundBase(mapID: mapID)
+        let step = 3.0
+        let w = max(1, Int(size.width / step)), h = max(1, Int(size.height / step))
+        var bytes = [UInt8](repeating: 255, count: w * h * 4)
+        func clamp(_ v: Double) -> UInt8 { UInt8(max(0, min(255, v))) }
+        for y in 0..<h {
+            let py = Double(y) * step
+            for x in 0..<w {
+                let px = Double(x) * step
+                let d1 = (vnoise(px, py, cell: 96, seed: 21) - 0.5) * 22
+                let d2 = (vnoise(px, py, cell: 24, seed: 22) - 0.5) * 8
+                let d3 = (vnoise(px, py, cell: 3, seed: 23) - 0.5) * 6
+                let t = d1 + d2 + d3
+                let o = (y * w + x) * 4
+                bytes[o] = clamp(base.0 + t)
+                bytes[o + 1] = clamp(base.1 + t * 0.95)
+                bytes[o + 2] = clamp(base.2 + t * 0.85)
+            }
+        }
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let cg = CGImage(width: w, height: h, bitsPerComponent: 8, bitsPerPixel: 32,
+                               bytesPerRow: w * 4, space: cs,
+                               bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true,
+                               intent: .defaultIntent) else { return nil }
+        return UIImage(cgImage: cg)
     }
 
     private static func num(_ v: Any) -> CGFloat? {
