@@ -16,4 +16,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window = w
         return true
     }
+
+    func applicationDidEnterBackground(_ application: UIApplication) {
+        PlayerModel.shared.save()
+    }
+
+    func applicationWillTerminate(_ application: UIApplication) {
+        PlayerModel.shared.save()
+    }
 }

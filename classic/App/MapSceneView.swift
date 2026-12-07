@@ -50,6 +50,7 @@ final class MapSceneView: UIView {
     private let hud = UILabel()
     private var character: CharacterView?
     private var monsters: [CharacterView] = []
+    private var monsterKeys: [ObjectIdentifier: String] = [:]
     private let bar = UIStackView()
     private let bar2 = UIStackView()
     private let spriteBar = UIStackView()
@@ -89,12 +90,15 @@ final class MapSceneView: UIView {
         for ch in mapID.unicodeScalars { seed = (seed &* 31 &+ Int(ch.value)) & 0xFFFF }
         let w = image.size.width, h = image.size.height
         for i in 0..<3 {
+            let key = "\(mapID)#\(i)"
+            if PlayerModel.shared.defeated.contains(key) { continue }
             let pick = ids[(seed &+ i &* 977) % ids.count]
             let fx = w * (0.32 + CGFloat((seed &+ i &* 37) % 40) / 100)
             let fy = h * (0.38 + CGFloat((seed &+ i &* 53) % 26) / 100)
             let m = CharacterView(spriteID: pick, feet: CGPoint(x: fx, y: fy))
             imageView.addSubview(m)
             monsters.append(m)
+            monsterKeys[ObjectIdentifier(m)] = key
         }
     }
 
@@ -102,8 +106,10 @@ final class MapSceneView: UIView {
         guard let hero = character else { return }
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: monster.spriteID,
                                       place: "\(MapRenderer.name(mapID: mapID))")
+        let key = monsterKeys[ObjectIdentifier(monster)]
         vc.onFinish = { [weak self, weak monster] win in
             guard win, let m = monster else { return }
+            if let k = key { PlayerModel.shared.markDefeated(k) }
             self?.monsters.removeAll { $0 === m }
             m.removeFromSuperview()
             self?.updateHUD()
@@ -147,6 +153,12 @@ final class MapSceneView: UIView {
         let vc = UIListViewController()
         vc.modalPresentationStyle = .fullScreen
         window?.rootViewController?.present(vc, animated: true)
+    }
+
+    @objc private func openMapList() {
+        let nav = UINavigationController(rootViewController: MapListViewController())
+        nav.modalPresentationStyle = .fullScreen
+        window?.rootViewController?.present(nav, animated: true)
     }
 
     @objc private func startBattle() {
@@ -264,7 +276,7 @@ final class MapSceneView: UIView {
         spriteBar.axis = .vertical
         spriteBar.distribution = .fillEqually
         spriteBar.spacing = 4
-        let sprites: [(String, Selector)] = [("◀ 换人", #selector(prevSprite)),
+        let sprites: [(String, Selector)] = [("地图", #selector(openMapList)),
                                             ("动作", #selector(cycleAnim)),
                                             ("换人 ▶", #selector(nextSprite))]
         for (t, act) in sprites {
@@ -496,3 +508,5 @@ enum MapRenderer {
         return nil
     }
 }
+
+

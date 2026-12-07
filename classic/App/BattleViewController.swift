@@ -439,6 +439,7 @@ final class BattleViewController: UIViewController {
         heroMPMax = p.mpMax
         heroHP = p.hp
         heroMP = p.mp
+        p.save()
         refreshHeroLabel()
     }
 
@@ -546,5 +547,6 @@ final class BattleViewController: UIViewController {
 
     override var prefersStatusBarHidden: Bool { true }
 }
+
 
 

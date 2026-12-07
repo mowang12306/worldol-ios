@@ -53,7 +53,7 @@ final class MapListViewController: UITableViewController {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
         let s = scenes[indexPath.row]
         var cfg = UIListContentConfiguration.subtitleCell()
-        cfg.text = "地图 \(s.id)"
+        cfg.text = "\(MapRenderer.name(mapID: s.id))  \(s.id)"
         cfg.secondaryText = "\(Int(s.size.width))×\(Int(s.size.height)) · \(s.objects) 物件 · \(s.tiles) 地块"
         cfg.textProperties.color = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
         cfg.textProperties.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
