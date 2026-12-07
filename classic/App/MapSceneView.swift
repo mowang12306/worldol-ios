@@ -51,7 +51,7 @@ final class MapSceneView: UIView {
     private var character: CharacterView?
     private let bar = UIStackView()
     private let bar2 = UIStackView()
-    private var uiButton: UIButton?
+    private let spriteBar = UIStackView()
     private var didFit = false
     private let mapID: String
     private let allMaps = MapRenderer.availableMapIDs()
@@ -181,22 +181,50 @@ final class MapSceneView: UIView {
     }
 
     private func buildBars() {
-        style(bar, titles: ["上个精灵", "动作", "下个精灵"],
-              actions: [#selector(prevSprite), #selector(cycleAnim), #selector(nextSprite)])
-        style(bar2, titles: ["上张图", "音乐", "下张图"],
-              actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap)])
+        // 底排：原版功能面板（编号来自 assets/ui，已按标题文字核对）
+        let panels: [(String, Int)] = [("背包", 2), ("角色", 3), ("技能", 32), ("宠物", 52), ("设置", 88)]
+        bar.axis = .horizontal
+        bar.distribution = .fillEqually
+        bar.spacing = 6
+        bar.backgroundColor = UIColor(red: 0.12, green: 0.09, blue: 0.06, alpha: 0.94)
+        for (t, id) in panels {
+            let b = UIButton(type: .system)
+            b.setTitle(t, for: .normal)
+            b.tag = id
+            b.titleLabel?.font = .systemFont(ofSize: 13, weight: .medium)
+            b.setTitleColor(UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1), for: .normal)
+            b.addTarget(self, action: #selector(openPanel(_:)), for: .touchUpInside)
+            bar.addArrangedSubview(b)
+        }
+        style(bar2, titles: ["上张图", "音乐", "下张图", "界面"],
+              actions: [#selector(prevMap), #selector(cycleMusic), #selector(nextMap), #selector(openUI)])
         addSubview(bar2)
         addSubview(bar)
 
-        let ui = UIButton(type: .system)
-        ui.setTitle("界面", for: .normal)
-        ui.titleLabel?.font = .systemFont(ofSize: 13, weight: .semibold)
-        ui.setTitleColor(.white, for: .normal)
-        ui.backgroundColor = UIColor(red: 0.35, green: 0.24, blue: 0.10, alpha: 0.92)
-        ui.layer.cornerRadius = 6
-        ui.addTarget(self, action: #selector(openUI), for: .touchUpInside)
-        uiButton = ui
-        addSubview(ui)
+        // 右上竖排：调试用的换人/动作
+        spriteBar.axis = .vertical
+        spriteBar.distribution = .fillEqually
+        spriteBar.spacing = 4
+        let sprites: [(String, Selector)] = [("◀ 换人", #selector(prevSprite)),
+                                            ("动作", #selector(cycleAnim)),
+                                            ("换人 ▶", #selector(nextSprite))]
+        for (t, act) in sprites {
+            let b = UIButton(type: .system)
+            b.setTitle(t, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 11, weight: .medium)
+            b.setTitleColor(.white, for: .normal)
+            b.backgroundColor = UIColor(red: 0.16, green: 0.13, blue: 0.09, alpha: 0.90)
+            b.layer.cornerRadius = 4
+            b.addTarget(self, action: act, for: .touchUpInside)
+            spriteBar.addArrangedSubview(b)
+        }
+        addSubview(spriteBar)
+    }
+
+    @objc private func openPanel(_ sender: UIButton) {
+        let vc = UIListViewController(startID: sender.tag)
+        vc.modalPresentationStyle = .fullScreen
+        window?.rootViewController?.present(vc, animated: true)
     }
 
     private func style(_ stack: UIStackView, titles: [String], actions: [Selector]) {
@@ -224,7 +252,7 @@ final class MapSceneView: UIView {
         let bottom = bounds.height - safeAreaInsets.bottom
         bar.frame = CGRect(x: 0, y: bottom - barH, width: bounds.width, height: barH)
         bar2.frame = CGRect(x: 0, y: bottom - barH * 2 - 4, width: bounds.width, height: barH)
-        uiButton?.frame = CGRect(x: bounds.width - 72, y: safeAreaInsets.top + 36, width: 60, height: 28)
+        spriteBar.frame = CGRect(x: bounds.width - 76, y: safeAreaInsets.top + 36, width: 68, height: 84)
         guard let img = imageView.image, bounds.width > 0 else { return }
         scrollView.contentInset = UIEdgeInsets(top: safeAreaInsets.top + 32,
                                               left: 0,
