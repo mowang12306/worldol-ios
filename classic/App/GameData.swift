@@ -73,6 +73,9 @@ final class PlayerModel {
     var mpMax = 640
     var exp = 1240
     var expNext = 3200
+    var coin = 1240
+    var coupon = 125
+    var yuanbao = 126
 
     /// 已学技能（技能, 当前等级）
     private(set) var learned: [(SkillInfo, Int)] = []

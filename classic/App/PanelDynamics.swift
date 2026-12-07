@@ -43,6 +43,15 @@ enum PanelDynamics {
             default: return nil
             }
         }
+        if uiID == 2 {
+            // 背包底部的三格货币
+            switch k {
+            case (33, 458): return "\(p.coin)"
+            case (141, 458): return "\(p.coupon)"
+            case (241, 458): return "\(p.yuanbao)"
+            default: return nil
+            }
+        }
         if uiID == 32 {
             switch text {
             case "120": return "\(p.sp)"

@@ -177,6 +177,8 @@ final class BattleViewController: UIViewController {
     private var heroHPMax = 1860
     private var enemyHP = 420
     private var enemyHPMax = 420
+    private var heroMP = 640
+    private var heroMPMax = 640
 
     private let backdrop = UIView()
     private let ground = UIView()
@@ -193,6 +195,11 @@ final class BattleViewController: UIViewController {
         self.enemySprite = enemySprite
         self.placeName = place
         super.init(nibName: nil, bundle: nil)
+        let m = PlayerModel.shared
+        heroHP = m.hp
+        heroHPMax = m.hpMax
+        heroMP = m.mp
+        heroMPMax = m.mpMax
         modalPresentationStyle = .fullScreen
         modalTransitionStyle = .crossDissolve
     }
@@ -234,7 +241,7 @@ final class BattleViewController: UIViewController {
         buttons.axis = .horizontal
         buttons.distribution = .fillEqually
         buttons.spacing = 6
-        let acts: [(String, Selector)] = [("攻击", #selector(doAttack)), ("防御", #selector(doGuard)), ("逃跑", #selector(flee))]
+        let acts: [(String, Selector)] = [("攻击", #selector(doAttack)), ("技能", #selector(openSkills)), ("防御", #selector(doGuard)), ("逃跑", #selector(flee))]
         for (t, a) in acts {
             let b = UIButton(type: .system)
             b.setTitle(t, for: .normal)
@@ -249,7 +256,7 @@ final class BattleViewController: UIViewController {
         }
         view.addSubview(buttons)
 
-        heroNameLabel.text = "\(hero.name)  Lv\(hero.level)\n\(heroHP)/\(heroHPMax)"
+        refreshHeroLabel()
         enemyNameLabel.text = "\(placeName)\n\(enemyHP)/\(enemyHPMax)"
         logLabel.text = "遭遇战斗"
     }
@@ -274,6 +281,167 @@ final class BattleViewController: UIViewController {
         buttons.frame = CGRect(x: 12, y: h - bottom - bh - 10, width: w - 24, height: bh)
     }
 
+    // MARK: - 状态
+
+    private func refreshHeroLabel() {
+        heroNameLabel.text = "\(hero.name)  Lv\(hero.level)\n\(heroHP)/\(heroHPMax)   MP \(heroMP)/\(heroMPMax)"
+    }
+
+    private func syncModel() {
+        let p = PlayerModel.shared
+        p.hp = heroHP
+        p.hpMax = heroHPMax
+        p.mp = heroMP
+        p.mpMax = heroMPMax
+    }
+
+    private func mpCost(_ lv: Int) -> Int { 8 + lv * 3 }
+
+    // MARK: - 技能
+
+    @objc private func openSkills() {
+        guard !busy else { return }
+        let usable = hero.learned.filter { $0.0.type != 3 }
+        guard !usable.isEmpty else {
+            logLabel.text = "没有可用技能"
+            return
+        }
+        let panel = UIView(frame: view.bounds)
+        panel.backgroundColor = UIColor(white: 0, alpha: 0.55)
+        let listH = min(view.bounds.height * 0.62, CGFloat(usable.count) * 44 + 60)
+        let box = UIView(frame: CGRect(x: 20, y: (view.bounds.height - listH) / 2,
+                                       width: view.bounds.width - 40, height: listH))
+        box.backgroundColor = UIColor(red: 0.11, green: 0.09, blue: 0.07, alpha: 0.98)
+        box.layer.cornerRadius = 6
+        box.layer.borderWidth = 1
+        box.layer.borderColor = UIColor(red: 0.55, green: 0.44, blue: 0.24, alpha: 0.9).cgColor
+
+        let title = UILabel(frame: CGRect(x: 0, y: 8, width: box.bounds.width, height: 24))
+        title.text = "选择技能"
+        title.textAlignment = .center
+        title.font = .systemFont(ofSize: 14, weight: .medium)
+        title.textColor = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
+        box.addSubview(title)
+
+        let sv = UIScrollView(frame: CGRect(x: 8, y: 36, width: box.bounds.width - 16, height: box.bounds.height - 46))
+        sv.showsVerticalScrollIndicator = true
+        for (i, item) in usable.enumerated() {
+            let (sk, lv) = item
+            let b = UIButton(type: .system)
+            b.frame = CGRect(x: 0, y: CGFloat(i) * 44, width: sv.bounds.width, height: 42)
+            b.contentHorizontalAlignment = .left
+            b.setTitle("\(sk.name)   Lv\(lv)", for: .normal)
+            b.setTitleColor(UIColor(red: 0.90, green: 0.88, blue: 0.82, alpha: 1), for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 13)
+            b.tag = i
+            b.addTarget(self, action: #selector(pickSkill(_:)), for: .touchUpInside)
+            sv.addSubview(b)
+
+            let c = UILabel(frame: CGRect(x: sv.bounds.width - 70, y: CGFloat(i) * 44 + 12, width: 66, height: 18))
+            c.text = "MP \(mpCost(lv))"
+            c.font = .systemFont(ofSize: 11)
+            c.textColor = UIColor(red: 0.62, green: 0.78, blue: 0.95, alpha: 1)
+            c.textAlignment = .right
+            sv.addSubview(c)
+        }
+        sv.contentSize = CGSize(width: sv.bounds.width, height: CGFloat(usable.count) * 44)
+        box.addSubview(sv)
+        panel.addSubview(box)
+        panel.tag = 9911
+        let tap = UITapGestureRecognizer(target: self, action: #selector(closeSkillPanel))
+        panel.addGestureRecognizer(tap)
+        view.addSubview(panel)
+    }
+
+    @objc private func closeSkillPanel() {
+        view.viewWithTag(9911)?.removeFromSuperview()
+    }
+
+    @objc private func pickSkill(_ sender: UIButton) {
+        closeSkillPanel()
+        let usable = hero.learned.filter { $0.0.type != 3 }
+        guard sender.tag < usable.count else { return }
+        let (sk, lv) = usable[sender.tag]
+        cast(sk, lv)
+    }
+
+    private func cast(_ sk: SkillInfo, _ lv: Int) {
+        guard !busy else { return }
+        let cost = mpCost(lv)
+        guard heroMP >= cost else {
+            logLabel.text = "法力不足"
+            return
+        }
+        busy = true
+        heroMP -= cost
+        refreshHeroLabel()
+
+        if sk.type == 2 {
+            let heal = 40 + lv * 8
+            heroHP = min(heroHPMax, heroHP + heal)
+            refreshHeroLabel()
+            logLabel.text = "\(sk.name) Lv\(lv) 恢复 \(heal) 生命"
+            floatDamage(heal, at: heroFighter.center,
+                        color: UIColor(red: 0.55, green: 0.95, blue: 0.6, alpha: 1), prefix: "+")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.enemyTurn() }
+            return
+        }
+
+        let dmg = Int.random(in: 60...110) + lv * 6
+        logLabel.text = "\(sk.name) Lv\(lv) 造成 \(dmg) 伤害"
+        heroFighter.playOnce(heroFighter.attackAnim) { [weak self] in
+            self?.heroFighter.play(self?.heroFighter.idleAnim ?? 0)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            guard let self = self else { return }
+            self.heroFighter.lunge(dx: 16)
+            self.enemyFighter.flashHit()
+            self.enemyHP = max(0, self.enemyHP - dmg)
+            self.enemyNameLabel.text = "\(self.placeName)\n\(self.enemyHP)/\(self.enemyHPMax)"
+            self.floatDamage(dmg, at: self.enemyFighter.center,
+                             color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
+            guard let self = self else { return }
+            if self.enemyHP <= 0 { self.win() } else { self.enemyTurn() }
+        }
+    }
+
+    // MARK: - 结算
+
+    private func win() {
+        enemyFighter.die { [weak self] in
+            guard let self = self else { return }
+            self.syncModel()
+            let gain = Int.random(in: 60...140) + self.enemyHPMax / 4
+            let before = PlayerModel.shared.level
+            self.settle(exp: gain)
+            let up = PlayerModel.shared.level > before
+            self.logLabel.text = "战斗胜利"
+            self.showResult(up ? "升级！Lv\(PlayerModel.shared.level)" : "战斗胜利  经验 +\(gain)")
+        }
+    }
+
+    private func settle(exp gain: Int) {
+        let p = PlayerModel.shared
+        p.exp += gain
+        p.coin += Int.random(in: 3...12)
+        while p.exp >= p.expNext && p.level < 200 {
+            p.exp -= p.expNext
+            p.level += 1
+            p.expNext = Int(Double(p.expNext) * 1.25)
+            p.hpMax += 120
+            p.mpMax += 40
+            p.hp = p.hpMax
+            p.mp = p.mpMax
+        }
+        heroHPMax = p.hpMax
+        heroMPMax = p.mpMax
+        heroHP = p.hp
+        heroMP = p.mp
+        refreshHeroLabel()
+    }
+
     // MARK: - 回合
 
     @objc private func doAttack() {
@@ -295,10 +463,7 @@ final class BattleViewController: UIViewController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self = self else { return }
             if self.enemyHP <= 0 {
-                self.enemyFighter.die {
-                    self.logLabel.text = "战斗胜利"
-                    self.showResult("战斗胜利")
-                }
+                self.win()
             } else {
                 self.enemyTurn()
             }
@@ -325,7 +490,7 @@ final class BattleViewController: UIViewController {
             self.enemyFighter.lunge(dx: -16)
             self.heroFighter.flashHit()
             self.heroHP = max(0, self.heroHP - dmg)
-            self.heroNameLabel.text = "\(self.hero.name)  Lv\(self.hero.level)\n\(self.heroHP)/\(self.heroHPMax)"
+            self.refreshHeroLabel()
             self.floatDamage(dmg, at: self.heroFighter.center, color: UIColor(red: 1, green: 0.45, blue: 0.4, alpha: 1))
             self.logLabel.text = "受到 \(dmg) 伤害"
         }
@@ -335,7 +500,7 @@ final class BattleViewController: UIViewController {
                 self.logLabel.text = "倒下了"
                 self.heroFighter.fallThenRevive {
                     self.heroHP = self.heroHPMax
-                    self.heroNameLabel.text = "\(self.hero.name)  Lv\(self.hero.level)\n\(self.heroHP)/\(self.heroHPMax)"
+                    self.refreshHeroLabel()
                     self.logLabel.text = "原地复活"
                     self.busy = false
                 }
@@ -346,13 +511,14 @@ final class BattleViewController: UIViewController {
     }
 
     @objc private func flee() {
+        syncModel()
         onFinish?(false)
         dismiss(animated: true)
     }
 
-    private func floatDamage(_ v: Int, at p: CGPoint, color: UIColor) {
+    private func floatDamage(_ v: Int, at p: CGPoint, color: UIColor, prefix: String = "-") {
         let l = UILabel()
-        l.text = "-\(v)"
+        l.text = "\(prefix)\(v)"
         l.font = .systemFont(ofSize: 16, weight: .bold)
         l.textColor = color
         l.sizeToFit()
@@ -380,3 +546,5 @@ final class BattleViewController: UIViewController {
 
     override var prefersStatusBarHidden: Bool { true }
 }
+
+
