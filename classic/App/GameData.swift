@@ -24,6 +24,17 @@ struct PetInfo {
 }
 
 /// 怪物配置一行（来自 reference305/monsters.json）
+struct ShopRow {
+    let item: Int
+    let price: Int
+}
+
+struct ShopInfo {
+    let id: Int
+    let name: String
+    let rows: [ShopRow]
+}
+
 struct MonsterInfo {
     let id: Int
     let name: String
@@ -129,6 +140,7 @@ final class GameData {
     private(set) var npcsByMap: [String: [NpcInfo]] = [:]
     private(set) var worldAreas: [WorldArea] = []
     /// 升级经验曲线（expcurve/levels.json：1~97 级）
+    private(set) var shops: [ShopInfo] = []
     private(set) var expNeeds: [Int: Int] = [:]
     private(set) var spOnUp: [Int: Int] = [:]
 
@@ -196,6 +208,18 @@ final class GameData {
                     return WorldEntry(id: id, name: nm, desc: e["desc"] as? String ?? "")
                 }
                 return ents.isEmpty ? nil : WorldArea(area: area, entries: ents)
+            }
+        }
+        if let data = try? Data(contentsOf: d.appendingPathComponent("shops.json")),
+           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            shops = arr.compactMap { o in
+                guard let id = o["id"] as? Int, let nm = o["name"] as? String,
+                      let raw = o["rows"] as? [[String: Any]] else { return nil }
+                let rows = raw.compactMap { r -> ShopRow? in
+                    guard let i = r["item"] as? Int, let p = r["price"] as? Int else { return nil }
+                    return ShopRow(item: i, price: p)
+                }
+                return rows.isEmpty ? nil : ShopInfo(id: id, name: nm, rows: rows)
             }
         }
         if let data = try? Data(contentsOf: d.appendingPathComponent("expcurve.json")),
@@ -272,6 +296,11 @@ final class GameData {
             }
         }
         return 8 + (abs(Int(mapID) ?? 1) % 60) * 2
+    }
+
+    /// 通用商店：id 2000 是杂货，23 是宠物蛋
+    var generalShop: ShopInfo? {
+        shops.first { $0.id == 2000 } ?? shops.first
     }
 
     func item(id: Int) -> ItemInfo? {
@@ -393,6 +422,16 @@ final class PlayerModel {
     }
 
     /// 掉落入包，同类叠加
+    /// 买一件，返回提示文字
+    func buy(item id: Int, price: Int) -> String {
+        let p = max(0, price)
+        guard coin >= p else { return "金币不足，还差 \(p - coin)" }
+        coin -= p
+        addItem(id, count: 1)
+        save()
+        return "买入 \(GameData.shared.item(id: id)?.name ?? "物品")，花费 \(p) 金币"
+    }
+
     func addItem(_ id: Int, count: Int = 1) {
         guard count > 0 else { return }
         if let i = bag.firstIndex(where: { $0.id == id }) {

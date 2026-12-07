@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v15/classic-assets.zip"
+  CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v16/classic-assets.zip"
 
 jobs:
   build:
@@ -67,6 +67,7 @@ jobs:
           name: WorldOLClassic-unsigned-ipa
           path: out/*.ipa
           if-no-files-found: error
+
 
 
 

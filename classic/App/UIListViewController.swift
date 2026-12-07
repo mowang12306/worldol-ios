@@ -177,7 +177,31 @@ final class UIListViewController: UIViewController {
         if id == 2 {
             layoutEquipSlots(res)
             layoutBagItems(res)
+            addShopButton()
         }
+    }
+
+    /// 背包面板右上角挂一个「商店」，点开用包内真实货架
+    private func addShopButton() {
+        let b = UIButton(type: .custom)
+        let w: CGFloat = 62, h: CGFloat = 24
+        b.frame = CGRect(x: imageView.bounds.width - w - 10, y: 34, width: w, height: h)
+        b.setTitle("商店", for: .normal)
+        b.titleLabel?.font = .systemFont(ofSize: 12, weight: .medium)
+        b.setTitleColor(UIColor(red: 0.96, green: 0.88, blue: 0.64, alpha: 1), for: .normal)
+        b.layer.borderColor = UIColor(red: 0.68, green: 0.55, blue: 0.3, alpha: 1).cgColor
+        b.layer.borderWidth = 1
+        b.layer.cornerRadius = 4
+        b.backgroundColor = UIColor(white: 0, alpha: 0.35)
+        b.addTarget(self, action: #selector(tapShop), for: .touchUpInside)
+        imageView.addSubview(b)
+        overlays.append(b)
+    }
+
+    @objc private func tapShop() {
+        let vc = ShopViewController(shop: GameData.shared.generalShop)
+        vc.modalPresentationStyle = .fullScreen
+        present(vc, animated: true)
     }
 
     /// 背包：把物品图鉴里的图标画进 .ui 里那些空的图标格
