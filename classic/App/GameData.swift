@@ -93,6 +93,19 @@ extension ItemInfo {
     var equipPower: Int { 1 + grade * 3 + max(0, price) / 150 }
 }
 
+/// 世界地图一条（base/worldMaps.json 折叠而来，id 即本地地图号）
+struct WorldEntry {
+    let id: Int
+    let name: String
+    let desc: String
+}
+
+/// 世界地图一个区域
+struct WorldArea {
+    let area: Int
+    let entries: [WorldEntry]
+}
+
 /// NPC 一行（来自 npcs/npcs.json，坐标是 24px 格）
 struct NpcInfo {
     let id: Int
@@ -112,6 +125,7 @@ final class GameData {
     private(set) var monsters: [MonsterInfo] = []
     private(set) var items: [ItemInfo] = []
     private(set) var npcsByMap: [String: [NpcInfo]] = [:]
+    private(set) var worldAreas: [WorldArea] = []
 
     private init() {
         load()
@@ -166,6 +180,18 @@ final class GameData {
             }
         }
         loadNpcs(d)
+        if let data = try? Data(contentsOf: d.appendingPathComponent("worldmaps.json")),
+           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            worldAreas = arr.compactMap { o in
+                guard let area = o["area"] as? Int,
+                      let rows = o["entries"] as? [[String: Any]] else { return nil }
+                let ents = rows.compactMap { e -> WorldEntry? in
+                    guard let id = e["id"] as? Int, let nm = e["name"] as? String, !nm.isEmpty else { return nil }
+                    return WorldEntry(id: id, name: nm, desc: e["desc"] as? String ?? "")
+                }
+                return ents.isEmpty ? nil : WorldArea(area: area, entries: ents)
+            }
+        }
         if let data = try? Data(contentsOf: d.appendingPathComponent("items.json")),
            let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
             items = arr.compactMap { o in

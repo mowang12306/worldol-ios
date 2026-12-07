@@ -11,6 +11,9 @@ final class MapListViewController: UITableViewController {
     }
 
     private var scenes: [Scene] = []
+    private var sceneByID: [String: Scene] = [:]
+    private var worldIDs = Set<Int>()
+    private var haveIDs = Set<String>()
 
     init() {
         super.init(style: .plain)
@@ -39,11 +42,19 @@ final class MapListViewController: UITableViewController {
                                                              target: self, action: #selector(openSave))
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let list = MapRenderer.availableMapIDs().map { id -> Scene in
+            let ids = MapRenderer.availableMapIDs()
+            let list = ids.map { id -> Scene in
                 let info = MapRenderer.info(mapID: id)
                 return Scene(id: id, size: info.size, objects: info.objects, tiles: info.tiles)
             }
-            DispatchQueue.main.async { self?.scenes = list; self?.tableView.reloadData() }
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                self.scenes = list
+                self.haveIDs = Set(ids)
+                self.worldIDs = Set(GameData.shared.worldAreas.flatMap { $0.entries.map(\.id) })
+                self.sceneByID = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+                self.tableView.reloadData()
+            }
         }
     }
 
@@ -65,20 +76,53 @@ final class MapListViewController: UITableViewController {
         present(a, animated: true)
     }
 
+    private var worldAreas: [WorldArea] { GameData.shared.worldAreas }
+
+    /// 世界地图之外的本土场景
+    private var otherScenes: [Scene] {
+        scenes.filter { !worldIDs.contains(Int($0.id) ?? -1) }
+    }
+
+    override func numberOfSections(in tableView: UITableView) -> Int {
+        worldAreas.count + 1
+    }
+
+    override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
+        if section < worldAreas.count {
+            let a = worldAreas[section]
+            return "区域 \(a.area) · \(a.entries.count) 处"
+        }
+        return otherScenes.isEmpty ? nil : "其它场景 · \(otherScenes.count) 处"
+    }
+
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        scenes.count
+        if section < worldAreas.count { return worldAreas[section].entries.count }
+        return otherScenes.count
     }
 
     override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "cell", for: indexPath)
-        let s = scenes[indexPath.row]
         var cfg = UIListContentConfiguration.subtitleCell()
-        cfg.text = "\(MapRenderer.name(mapID: s.id))  \(s.id)"
-        cfg.secondaryText = "\(Int(s.size.width))×\(Int(s.size.height)) · \(s.objects) 物件 · \(s.tiles) 地块"
-        cfg.textProperties.color = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
-        cfg.textProperties.font = .monospacedSystemFont(ofSize: 15, weight: .medium)
+
+        if indexPath.section < worldAreas.count {
+            let e = worldAreas[indexPath.section].entries[indexPath.row]
+            let have = haveIDs.contains("\(e.id)")
+            cfg.text = have ? e.name : "\(e.name)   · 未收录"
+            let first = e.desc.split(separator: "\n").first.map(String.init) ?? ""
+            cfg.secondaryText = String(first.prefix(46))
+            cfg.textProperties.color = have
+                ? UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
+                : UIColor(white: 0.42, alpha: 1)
+        } else {
+            let s = otherScenes[indexPath.row]
+            cfg.text = "\(MapRenderer.name(mapID: s.id))  \(s.id)"
+            cfg.secondaryText = "\(Int(s.size.width))×\(Int(s.size.height)) · \(s.objects) 物件 · \(s.tiles) 地块"
+            cfg.textProperties.color = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
+        }
+
+        cfg.textProperties.font = .systemFont(ofSize: 15, weight: .medium)
         cfg.secondaryTextProperties.color = UIColor(white: 0.55, alpha: 1)
-        cfg.secondaryTextProperties.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        cfg.secondaryTextProperties.font = .systemFont(ofSize: 11)
         cell.contentConfiguration = cfg
         cell.backgroundColor = view.backgroundColor
         let bg = UIView()
@@ -89,9 +133,24 @@ final class MapListViewController: UITableViewController {
 
     override func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
         tableView.deselectRow(at: indexPath, animated: true)
-        let vc = MapSceneViewController(mapID: scenes[indexPath.row].id)
+        var target: String?
+        if indexPath.section < worldAreas.count {
+            let e = worldAreas[indexPath.section].entries[indexPath.row]
+            let id = "\(e.id)"
+            if haveIDs.contains(id) {
+                target = id
+            } else {
+                let a = UIAlertController(title: e.name,
+                                          message: "这张图（\(e.id)）不在古早版包内，本地只有 \(haveIDs.count) 张。\n\n\(e.desc.prefix(120))",
+                                          preferredStyle: .alert)
+                a.addAction(UIAlertAction(title: "知道了", style: .cancel))
+                present(a, animated: true)
+            }
+        } else {
+            target = otherScenes[indexPath.row].id
+        }
+        guard let id = target else { return }
+        let vc = MapSceneViewController(mapID: id)
         navigationController?.pushViewController(vc, animated: true)
     }
 }
-
-
