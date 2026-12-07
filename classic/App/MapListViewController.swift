@@ -5,14 +5,16 @@ final class MapListViewController: UITableViewController {
 
     private struct Scene {
         let id: String
+        let entryName: String?
         let size: CGSize
         let objects: Int
         let tiles: Int
     }
 
     private var scenes: [Scene] = []
+    private var worldScenes: [Scene] = []
+    private var worldSceneIDs = Set<String>()
     private var sceneByID: [String: Scene] = [:]
-    private var worldIDs = Set<Int>()
     private var haveIDs = Set<String>()
 
     init() {
@@ -45,14 +47,30 @@ final class MapListViewController: UITableViewController {
             let ids = MapRenderer.availableMapIDs()
             let list = ids.map { id -> Scene in
                 let info = MapRenderer.info(mapID: id)
-                return Scene(id: id, size: info.size, objects: info.objects, tiles: info.tiles)
+                return Scene(id: id, entryName: nil, size: info.size, objects: info.objects, tiles: info.tiles)
             }
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 self.scenes = list
                 self.haveIDs = Set(ids)
-                self.worldIDs = Set(GameData.shared.worldAreas.flatMap { $0.entries.map(\.id) })
                 self.sceneByID = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
+
+                var world: [Scene] = []
+                for area in GameData.shared.worldAreas {
+                    for entry in area.entries {
+                        let fileID = MapRenderer.fileID(worldEntry: entry) ?? String(entry.id)
+                        let matched = self.sceneByID[fileID]
+                        world.append(Scene(
+                            id: fileID,
+                            entryName: entry.name,
+                            size: matched?.size ?? .zero,
+                            objects: matched?.objects ?? 0,
+                            tiles: matched?.tiles ?? 0
+                        ))
+                    }
+                }
+                self.worldScenes = world
+                self.worldSceneIDs = Set(world.map { $0.id })
                 self.tableView.reloadData()
             }
         }
@@ -80,7 +98,7 @@ final class MapListViewController: UITableViewController {
 
     /// 世界地图之外的本土场景
     private var otherScenes: [Scene] {
-        scenes.filter { !worldIDs.contains(Int($0.id) ?? -1) }
+        scenes.filter { !worldSceneIDs.contains($0.id) }
     }
 
     override func numberOfSections(in tableView: UITableView) -> Int {
@@ -106,7 +124,8 @@ final class MapListViewController: UITableViewController {
 
         if indexPath.section < worldAreas.count {
             let e = worldAreas[indexPath.section].entries[indexPath.row]
-            let have = haveIDs.contains("\(e.id)")
+            let scene = worldScenes[indexPath.row]
+            let have = haveIDs.contains(scene.id)
             cfg.text = have ? e.name : "\(e.name)   · 未收录"
             let first = e.desc.split(separator: "\n").first.map(String.init) ?? ""
             cfg.secondaryText = String(first.prefix(46))
@@ -136,12 +155,13 @@ final class MapListViewController: UITableViewController {
         var target: String?
         if indexPath.section < worldAreas.count {
             let e = worldAreas[indexPath.section].entries[indexPath.row]
-            let id = "\(e.id)"
+            let scene = worldScenes[indexPath.row]
+            let id = scene.id
             if haveIDs.contains(id) {
                 target = id
             } else {
                 let a = UIAlertController(title: e.name,
-                                          message: "这张图（\(e.id)）不在古早版包内，本地只有 \(haveIDs.count) 张。\n\n\(e.desc.prefix(120))",
+                                          message: "这张图（世界条目 \(e.id)，本地地图号 \(id)）不在古早版包内，本地只有 \(haveIDs.count) 张。\n\n\(e.desc.prefix(120))",
                                           preferredStyle: .alert)
                 a.addAction(UIAlertAction(title: "知道了", style: .cancel))
                 present(a, animated: true)

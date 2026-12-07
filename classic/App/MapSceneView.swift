@@ -507,9 +507,13 @@ final class MapSceneView: UIView {
                                               right: 0)
         guard !didFit else { return }
         didFit = true
-        let fit = bounds.width / img.size.width
-        scrollView.minimumZoomScale = min(fit, 1.0)
-        scrollView.zoomScale = max(fit, 0.3)
+        let availableHeight = max(120, bounds.height - safeAreaInsets.top - 32 - safeAreaInsets.bottom - barH * 2 - 8)
+        let fitWidth = bounds.width / img.size.width
+        let fitHeight = availableHeight / img.size.height
+        let fit = min(max(max(fitWidth, fitHeight), 0.3), 2.0)
+        scrollView.minimumZoomScale = fit * 0.5
+        scrollView.maximumZoomScale = 3.0
+        scrollView.zoomScale = fit
         followHero()
     }
 }
@@ -547,20 +551,55 @@ enum MapRenderer {
     }
 
     private static var nameCache: [String: String]?
+    private static var nameToFileCache: [String: String]?
 
-    /// 地图名（来自 base/mapNames.json，没收录的退回「野外」）
-    static func name(mapID: String) -> String {
-        if nameCache == nil {
-            var t: [String: String] = [:]
-            if let u = Bundle.main.url(forResource: "gamedata", withExtension: nil, subdirectory: "Assets")?
-                .appendingPathComponent("mapnames.json"),
-               let d = try? Data(contentsOf: u),
-               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
-                for (k, v) in o { if let s = v as? String { t[k] = s } }
-            }
-            nameCache = t
+    private static func normalizedName(_ raw: String) -> String {
+        var s = raw.replacingOccurrences(of: #"[（(].*?[)）]"#, with: "", options: .regularExpression)
+        s = s.replacingOccurrences(of: #"LV\d+"#, with: "", options: .regularExpression)
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func loadNameMap() -> [String: String] {
+        if let cached = nameCache { return cached }
+        var t: [String: String] = [:]
+        if let u = Bundle.main.url(forResource: "gamedata", withExtension: nil, subdirectory: "Assets")?
+            .appendingPathComponent("mapnames.json"),
+           let d = try? Data(contentsOf: u),
+           let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+            for (k, v) in o { if let s = v as? String { t[k] = s } }
         }
-        return nameCache?[mapID] ?? "野外"
+        nameCache = t
+        return t
+    }
+
+    /// 世界地图条目名对齐到本地地图文件 ID；名字能对上时，不用世界条目里的旧场景号硬找地图。
+    static func fileID(worldEntry entry: WorldEntry) -> String? {
+        let mapNames = loadNameMap()
+        if nameToFileCache == nil {
+            var reverse: [String: String] = [:]
+            for (fileID, name) in mapNames {
+                reverse[normalizedName(name)] = fileID
+            }
+            nameToFileCache = reverse
+        }
+        let key = normalizedName(entry.name)
+        if let fileID = nameToFileCache?[key] { return fileID }
+        return String(entry.id)
+    }
+
+    /// 地图名（优先本地 mapnames；本地缺号时用世界地图条目名兜底）
+    static func name(mapID: String) -> String {
+        let mapNames = loadNameMap()
+        if let s = mapNames[mapID], !s.isEmpty { return s }
+        for area in GameData.shared.worldAreas {
+            for entry in area.entries {
+                let fileID = fileID(worldEntry: entry)
+                if fileID == mapID || String(entry.id) == mapID {
+                    return entry.name
+                }
+            }
+        }
+        return "野外"
     }
 
     static func info(mapID: String) -> Info {
