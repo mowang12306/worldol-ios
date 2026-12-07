@@ -492,6 +492,7 @@ final class BattleViewController: UIViewController {
             heroHP = min(heroHPMax, heroHP + heal)
             refreshHeroLabel()
             logLabel.text = "\(sk.name) Lv\(lv) 恢复 \(heal) 生命"
+            playEffect(lv >= 5 ? .star : .magic, at: heroFighter.center, scale: 0.9)
             floatDamage(heal, at: heroFighter.center,
                         color: UIColor(red: 0.55, green: 0.95, blue: 0.6, alpha: 1), prefix: "+")
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in self?.enemyTurn() }
@@ -512,10 +513,45 @@ final class BattleViewController: UIViewController {
             self.updateBars()
             self.floatDamage(dmg, at: self.enemyFighter.center,
                              color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
+            self.playEffect(SkillEffect.kind(forSkill: sk.name), at: self.enemyFighter.center)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self = self else { return }
             if self.enemyHP <= 0 { self.win() } else { self.enemyTurn() }
+        }
+    }
+
+    // MARK: - 特效
+
+    /// 在某个位置放一张特效图：弹一下放大再淡出
+    private func playEffect(_ kind: SkillEffect.Kind, at point: CGPoint, scale: CGFloat = 1.0) {
+        guard let img = SkillEffect.shared.image(kind) else { return }
+        let maxSide = min(view.bounds.width * 0.6, 220) * scale
+        let ratio = img.size.height / max(1, img.size.width)
+        var w = maxSide
+        var h = maxSide * ratio
+        if h > maxSide * 1.2 {
+            h = maxSide * 1.2
+            w = h / max(0.2, ratio)
+        }
+        let iv = UIImageView(image: img)
+        iv.frame = CGRect(x: point.x - w * 0.42, y: point.y - h * 0.5, width: w * 0.84, height: h * 0.84)
+        iv.contentMode = .scaleAspectFit
+        iv.isUserInteractionEnabled = false
+        iv.alpha = 0.0
+        iv.transform = CGAffineTransform(scaleX: 0.72, y: 0.72)
+        view.addSubview(iv)
+
+        UIView.animate(withDuration: 0.16, animations: {
+            iv.alpha = 1
+            iv.transform = CGAffineTransform(scaleX: 1.08, y: 1.08)
+        }) { _ in
+            UIView.animate(withDuration: 0.42, delay: 0.06, options: [.curveEaseOut], animations: {
+                iv.alpha = 0
+                iv.transform = CGAffineTransform(scaleX: 1.22, y: 1.22)
+            }) { _ in
+                iv.removeFromSuperview()
+            }
         }
     }
 
