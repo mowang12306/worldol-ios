@@ -53,6 +53,7 @@ final class MapSceneView: UIView {
     private var monsterKeys: [ObjectIdentifier: String] = [:]
     private var monsterInfo: [ObjectIdentifier: MonsterInfo] = [:]
     private var npcViews: [UIView] = []
+    private var playersByView: [ObjectIdentifier: PlayerNpc] = [:]
     /// 当前地图地表主色，战斗界面沿用，打斗不跳色
     private var groundTint: UIColor?
     private let bar = UIStackView()
@@ -177,6 +178,64 @@ final class MapSceneView: UIView {
             imageView.addSubview(nameView)
             npcViews.append(nameView)
         }
+    }
+
+    /// 在地图上摆几名“玩家”：数据来自包内 aiplayers/roster（2000 人，有职业/等级/阵营/性格/活跃时段）
+    private func spawnPlayers(on image: UIImage) {
+        playersByView.removeAll()
+        let pool = GameData.shared.players
+        guard !pool.isEmpty, !SpriteCatalog.ids.isEmpty else { return }
+        let w = image.size.width, h = image.size.height
+        let mid = Int(mapID) ?? 1
+        let hour = Calendar.current.component(.hour, from: Date())
+        // 同一张图固定挑 4 人；优先挑这个时段活跃、上线率高的
+        let start = abs(mid &* 37) % max(1, pool.count)
+        var picked: [PlayerNpc] = []
+        var i = 0
+        while picked.count < 4 && i < pool.count {
+            let p = pool[(start + i) % pool.count]
+            if p.hours.contains(hour) || p.rate >= 0.5 { picked.append(p) }
+            i += 1
+        }
+        for (k, p) in picked.enumerated() {
+            let fx = w * (0.18 + CGFloat((mid &+ k &* 23) % 58) / 100)
+            let fy = h * (0.30 + CGFloat((mid &+ k &* 41) % 44) / 100)
+            guard fx >= 0, fy >= 0, fx <= w, fy <= h else { continue }
+            let sprite = SpriteCatalog.ids[abs(p.id) % SpriteCatalog.ids.count]
+            let body = CharacterView(spriteID: sprite, feet: CGPoint(x: fx, y: fy))
+            body.isUserInteractionEnabled = false
+            imageView.addSubview(body)
+            npcViews.append(body)
+
+            let label = UILabel(frame: CGRect(x: fx - 56, y: fy - 40, width: 112, height: 24))
+            label.numberOfLines = 2
+            label.text = "\(p.name)\n\(p.camp)·\(p.level)级"
+            label.font = .systemFont(ofSize: 9, weight: .medium)
+            label.textColor = UIColor(red: 0.72, green: 0.93, blue: 1, alpha: 1)
+            label.textAlignment = .center
+            label.backgroundColor = UIColor(white: 0, alpha: 0.3)
+            label.layer.cornerRadius = 3
+            label.clipsToBounds = true
+            label.isUserInteractionEnabled = true
+            label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapPlayer(_:))))
+            imageView.addSubview(label)
+            npcViews.append(label)
+            playersByView[ObjectIdentifier(label)] = p
+        }
+    }
+
+    @objc private func tapPlayer(_ g: UITapGestureRecognizer) {
+        guard let v = g.view, let p = playersByView[ObjectIdentifier(v)] else { return }
+        let a = UIAlertController(title: "\(p.name)  \(p.level)级 \(p.job)",
+                                  message: "阵营：\(p.camp)\n性格：\(p.trait)\n（包内 aiplayers 名录里的玩家，当前为本地展示，未联网）",
+                                  preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "打个招呼", style: .default) { _ in
+            let b = UIAlertController(title: nil, message: "\(p.name)：你好，今天也一起刷怪吧。", preferredStyle: .alert)
+            b.addAction(UIAlertAction(title: "好", style: .default))
+            self.window?.rootViewController?.present(b, animated: true)
+        })
+        a.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        window?.rootViewController?.present(a, animated: true)
     }
 
     @objc private func tapNpc(_ g: UITapGestureRecognizer) {
@@ -360,6 +419,7 @@ final class MapSceneView: UIView {
             buildBars()
             spawnMonsters(on: img)
             spawnNpcs(on: img)
+            spawnPlayers(on: img)
             updateHUD()
         } else {
             hud.text = "  地图资源缺失"

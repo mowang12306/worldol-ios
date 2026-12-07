@@ -24,6 +24,17 @@ struct PetInfo {
 }
 
 /// 怪物配置一行（来自 reference305/monsters.json）
+struct PlayerNpc {
+    let id: Int
+    let name: String
+    let job: String
+    let level: Int
+    let camp: String
+    let trait: String
+    let rate: Double
+    let hours: [Int]
+}
+
 struct ShopRow {
     let item: Int
     let price: Int
@@ -141,6 +152,7 @@ final class GameData {
     private(set) var worldAreas: [WorldArea] = []
     /// 升级经验曲线（expcurve/levels.json：1~97 级）
     private(set) var shops: [ShopInfo] = []
+    private(set) var players: [PlayerNpc] = []
     private(set) var expNeeds: [Int: Int] = [:]
     private(set) var spOnUp: [Int: Int] = [:]
 
@@ -208,6 +220,19 @@ final class GameData {
                     return WorldEntry(id: id, name: nm, desc: e["desc"] as? String ?? "")
                 }
                 return ents.isEmpty ? nil : WorldArea(area: area, entries: ents)
+            }
+        }
+        if let data = try? Data(contentsOf: d.appendingPathComponent("players.json")),
+           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            players = arr.compactMap { o in
+                guard let id = o["id"] as? Int, let nm = o["name"] as? String, !nm.isEmpty else { return nil }
+                return PlayerNpc(id: id, name: nm,
+                                 job: o["job"] as? String ?? "",
+                                 level: o["level"] as? Int ?? 1,
+                                 camp: o["camp"] as? String ?? "",
+                                 trait: o["trait"] as? String ?? "",
+                                 rate: o["rate"] as? Double ?? 0.5,
+                                 hours: o["hours"] as? [Int] ?? [])
             }
         }
         if let data = try? Data(contentsOf: d.appendingPathComponent("shops.json")),
