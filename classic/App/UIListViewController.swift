@@ -147,6 +147,18 @@ final class UIListViewController: UIViewController {
             iv.contentMode = .scaleToFill
             sv.contentSize = iv.frame.size
             sv.addSubview(iv)
+            if id == 32 {
+                // 技能面板：每行盖一个透明按钮，点了能加点升级
+                let rowH = list.rowHeight * panelScale
+                for i in 0..<PanelDynamics.skillRows().count {
+                    let b = UIButton(type: .custom)
+                    b.frame = CGRect(x: 0, y: CGFloat(i) * rowH,
+                                     width: iv.frame.width, height: rowH)
+                    b.tag = i
+                    b.addTarget(self, action: #selector(tapSkillRow(_:)), for: .touchUpInside)
+                    sv.addSubview(b)
+                }
+            }
             imageView.addSubview(sv)
             overlays.append(sv)
         }
@@ -214,11 +226,54 @@ final class UIListViewController: UIViewController {
             alert.addAction(UIAlertAction(title: "使用", style: .default) { _ in
                 let p = PlayerModel.shared
                 p.usePotion(it)
+                self.cache.removeValue(forKey: 2)
                 self.show()
             })
         }
         alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
         present(alert, animated: true)
+    }
+
+    /// 点技能行：看等级与花费，够点就直接升
+    @objc private func tapSkillRow(_ b: UIButton) {
+        let p = PlayerModel.shared
+        let i = b.tag
+        guard i >= 0, i < p.learned.count else { return }
+        let (sk, lv) = p.learned[i]
+        let cost = p.skillCost(i)
+        let msg = "Lv \(lv)/\(sk.maxLevel)  ·  \(PanelDynamics.typeName(sk.type))\n升级需 \(cost) 技能点，现有 \(p.sp)"
+        let alert = UIAlertController(title: sk.name, message: msg, preferredStyle: .alert)
+        if lv < sk.maxLevel && p.sp >= cost {
+            alert.addAction(UIAlertAction(title: "升级", style: .default) { _ in
+                let r = p.upgradeSkill(i)
+                self.cache.removeValue(forKey: 32)
+                self.show()
+                self.toast(r)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    private func toast(_ text: String) {
+        let l = UILabel()
+        l.text = text
+        l.font = .systemFont(ofSize: 13, weight: .medium)
+        l.textColor = UIColor(red: 0.96, green: 0.90, blue: 0.70, alpha: 1)
+        l.backgroundColor = UIColor(red: 0.10, green: 0.08, blue: 0.05, alpha: 0.92)
+        l.textAlignment = .center
+        l.numberOfLines = 2
+        l.layer.cornerRadius = 6
+        l.clipsToBounds = true
+        l.alpha = 0
+        l.frame = CGRect(x: 20, y: view.bounds.midY - 30, width: view.bounds.width - 40, height: 52)
+        l.autoresizingMask = [.flexibleWidth, .flexibleTopMargin, .flexibleBottomMargin]
+        view.addSubview(l)
+        UIView.animate(withDuration: 0.18, animations: { l.alpha = 1 }) { _ in
+            UIView.animate(withDuration: 0.5, delay: 1.1, animations: { l.alpha = 0 }) { _ in
+                l.removeFromSuperview()
+            }
+        }
     }
 
     private func show() {

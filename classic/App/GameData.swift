@@ -305,6 +305,29 @@ final class PlayerModel {
         save()
     }
 
+    // MARK: - 技能升级
+
+    /// 升级技能：返回提示文字；sp 不够或已满级则返回原因
+    @discardableResult
+    func upgradeSkill(_ index: Int) -> String {
+        guard index >= 0, index < learned.count else { return "没有这个技能" }
+        let (s, lv) = learned[index]
+        if lv >= s.maxLevel { return "\(s.name) 已满级 \(s.maxLevel)" }
+        let cost = 5 + lv * 4
+        if sp < cost { return "技能点不足，需要 \(cost) 点" }
+        sp -= cost
+        learned[index] = (s, lv + 1)
+        save()
+        let next = 5 + (lv + 1) * 4
+        return "\(s.name) 提升到 Lv\(lv + 1)" + (lv + 1 >= s.maxLevel ? "（满级）" : "，下级需 \(next) 点")
+    }
+
+    /// 技能升级花费
+    func skillCost(_ index: Int) -> Int {
+        guard index >= 0, index < learned.count else { return 0 }
+        return 5 + learned[index].1 * 4
+    }
+
     // MARK: - 派生数据
 
     private func buildLearned() {
