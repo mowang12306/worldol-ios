@@ -1,0 +1,35 @@
+workflows:
+  ios-unsigned:
+    name: WorldOLClassic unsigned IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      xcode: latest
+      vars:
+        CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v17/classic-assets.zip"
+    scripts:
+      - name: Install xcodegen
+        script: |
+          brew install xcodegen || brew upgrade xcodegen
+          xcodegen --version
+      - name: Fetch classic assets
+        script: |
+          mkdir -p classic/Assets
+          curl -L --fail --retry 5 --connect-timeout 30 -o /tmp/classic-assets.zip "$CLASSIC_ASSETS_URL"
+          unzip -oq /tmp/classic-assets.zip -d classic/Assets
+          ls classic/Assets | head -20
+      - name: Build unsigned
+        script: |
+          cd classic
+          xcodegen generate
+          xcodebuild -project WorldOLClassic.xcodeproj -scheme WorldOLClassic \
+            -sdk iphoneos -configuration Release -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO build
+      - name: Package IPA
+        script: |
+          mkdir -p out/Payload
+          cp -R classic/build/Build/Products/Release-iphoneos/WorldOLClassic.app out/Payload/
+          cd out && zip -qry WorldOLClassic-unsigned.ipa Payload && ls -lh *.ipa
+    artifacts:
+      - out/*.ipa
