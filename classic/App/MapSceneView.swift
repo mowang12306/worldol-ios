@@ -144,20 +144,34 @@ final class MapSceneView: UIView {
                 npcViews.append(body)
             }
 
-            let label = UILabel(frame: CGRect(x: px - 44, y: py - 34, width: 88, height: 13))
-            label.text = n.name
-            label.font = .systemFont(ofSize: 10, weight: .medium)
-            label.textColor = UIColor(red: 1, green: 0.95, blue: 0.72, alpha: 1)
-            label.textAlignment = .center
-            label.backgroundColor = UIColor(white: 0, alpha: 0.28)
-            label.layer.cornerRadius = 3
-            label.clipsToBounds = true
-            label.isUserInteractionEnabled = true
-            label.accessibilityLabel = n.name
-            label.accessibilityHint = n.talk
-            label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapNpc(_:))))
-            imageView.addSubview(label)
-            npcViews.append(label)
+            // 名字：原版是把名字做成小图（simple_<icon>.png），有就用原图，没有才用文字
+            var nameView: UIView
+            if let u = Bundle.main.url(forResource: "simple_\(n.icon)", withExtension: "png", subdirectory: "Assets/npclabel"),
+               let img = UIImage(contentsOfFile: u.path) {
+                let iv = UIImageView(image: img)
+                let sc = min(2.0, 60.0 / max(1, img.size.width))
+                let w = img.size.width * sc, h = img.size.height * sc
+                iv.frame = CGRect(x: px - w / 2, y: py - 30 - h, width: w, height: h)
+                iv.contentMode = .scaleAspectFit
+                iv.isUserInteractionEnabled = true
+                nameView = iv
+            } else {
+                let label = UILabel(frame: CGRect(x: px - 44, y: py - 34, width: 88, height: 13))
+                label.text = n.name
+                label.font = .systemFont(ofSize: 10, weight: .medium)
+                label.textColor = UIColor(red: 1, green: 0.95, blue: 0.72, alpha: 1)
+                label.textAlignment = .center
+                label.backgroundColor = UIColor(white: 0, alpha: 0.28)
+                label.layer.cornerRadius = 3
+                label.clipsToBounds = true
+                label.isUserInteractionEnabled = true
+                nameView = label
+            }
+            nameView.accessibilityLabel = n.name
+            nameView.accessibilityHint = n.talk
+            nameView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapNpc(_:))))
+            imageView.addSubview(nameView)
+            npcViews.append(nameView)
         }
     }
 
