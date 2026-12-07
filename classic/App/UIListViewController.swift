@@ -199,7 +199,7 @@ final class UIListViewController: UIViewController {
     }
 
     @objc private func tapShop() {
-        let vc = ShopViewController(shop: GameData.shared.generalShop)
+        let vc = ShopViewController(shops: GameData.shared.shops, defaultId: 2000)
         vc.modalPresentationStyle = .fullScreen
         present(vc, animated: true)
     }

@@ -1,12 +1,27 @@
 import UIKit
 
-/// 商店：用包内 shops.json 的真实货架（杂货 2000 / 宠物蛋 23），金币结算
+/// 商店：包内全部真实货架（杂货/装备/补给/宠物蛋/配方材料），金币结算；蛋直接孵化
 final class ShopViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
 
     private let table = UITableView(frame: .zero, style: .plain)
+    private let tabBar = UIScrollView()
+    private var tabButtons: [UIButton] = []
     private let coinLabel = UILabel()
     private let tipLabel = UILabel()
-    private var shop: ShopInfo?
+    private var shops: [ShopInfo] = []
+    private var index: Int = 0
+
+    private var current: ShopInfo? { index < shops.count ? shops[index] : nil }
+
+    convenience init(shops: [ShopInfo], defaultId: Int) {
+        self.init(nibName: nil, bundle: nil)
+        self.shops = shops
+        if let i = shops.firstIndex(where: { $0.id == defaultId }) {
+            index = i
+        } else if !shops.isEmpty {
+            index = 0
+        }
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -18,7 +33,7 @@ final class ShopViewController: UIViewController, UITableViewDataSource, UITable
         view.addSubview(bar)
 
         let title = UILabel(frame: CGRect(x: 14, y: 16, width: 160, height: 24))
-        title.text = shop?.name ?? "商店"
+        title.text = "商店"
         title.font = .systemFont(ofSize: 17, weight: .semibold)
         title.textColor = UIColor(red: 0.96, green: 0.87, blue: 0.6, alpha: 1)
         bar.addSubview(title)
@@ -39,7 +54,15 @@ final class ShopViewController: UIViewController, UITableViewDataSource, UITable
         close.addTarget(self, action: #selector(closeTap), for: .touchUpInside)
         bar.addSubview(close)
 
-        table.frame = CGRect(x: 0, y: 54, width: view.bounds.width, height: view.bounds.height - 82)
+        // 货架切换条：每个商店一个按钮
+        tabBar.frame = CGRect(x: 0, y: 54, width: view.bounds.width, height: 38)
+        tabBar.backgroundColor = UIColor(red: 0.16, green: 0.11, blue: 0.07, alpha: 1)
+        tabBar.showsHorizontalScrollIndicator = false
+        tabBar.autoresizingMask = [.flexibleWidth, .flexibleBottomMargin]
+        view.addSubview(tabBar)
+        layoutTabs()
+
+        table.frame = CGRect(x: 0, y: 92, width: view.bounds.width, height: view.bounds.height - 118)
         table.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         table.backgroundColor = .clear
         table.separatorColor = UIColor(white: 1, alpha: 0.08)
@@ -57,9 +80,35 @@ final class ShopViewController: UIViewController, UITableViewDataSource, UITable
         refreshCoin()
     }
 
-    convenience init(shop: ShopInfo?) {
-        self.init(nibName: nil, bundle: nil)
-        self.shop = shop
+    private func layoutTabs() {
+        tabButtons.forEach { $0.removeFromSuperview() }
+        tabButtons.removeAll()
+        var x: CGFloat = 10
+        for (i, s) in shops.enumerated() {
+            let label = s.name.components(separatedBy: "/").last ?? s.name
+            let w = max(84, CGFloat(label.count) * 13 + 24)
+            let b = UIButton(type: .custom)
+            b.frame = CGRect(x: x, y: 7, width: w, height: 24)
+            b.setTitle(label, for: .normal)
+            b.titleLabel?.font = .systemFont(ofSize: 12)
+            b.setTitleColor(i == index ? UIColor(red: 0.98, green: 0.9, blue: 0.66, alpha: 1) : UIColor(white: 0.75, alpha: 1), for: .normal)
+            b.layer.borderColor = UIColor(red: 0.68, green: 0.55, blue: 0.3, alpha: 1).cgColor
+            b.layer.borderWidth = 1
+            b.layer.cornerRadius = 4
+            b.backgroundColor = i == index ? UIColor(white: 0.25, alpha: 1) : .clear
+            b.tag = i
+            b.addTarget(self, action: #selector(tabTap(_:)), for: .touchUpInside)
+            tabBar.addSubview(b)
+            tabButtons.append(b)
+            x += w + 8
+        }
+        tabBar.contentSize = CGSize(width: x, height: 38)
+    }
+
+    @objc private func tabTap(_ b: UIButton) {
+        index = b.tag
+        layoutTabs()
+        table.reloadData()
     }
 
     private func refreshCoin() {
@@ -71,18 +120,18 @@ final class ShopViewController: UIViewController, UITableViewDataSource, UITable
     }
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        shop?.rows.count ?? 0
+        current?.rows.count ?? 0
     }
 
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat { 56 }
 
     func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
         let cell = tableView.dequeueReusableCell(withIdentifier: "row", for: indexPath) as! ShopCell
-        guard let r = shop?.rows[indexPath.row] else { return cell }
+        guard let r = current?.rows[indexPath.row] else { return cell }
         let it = GameData.shared.item(id: r.item)
         cell.icon.image = it.flatMap { ImageSetRes.get($0.icon)?.frame(0) }.map { UIImage(cgImage: $0) }
         cell.name.text = it?.name ?? "物品 \(r.item)"
-        cell.price.text = "\(r.price) 金币"
+        cell.price.text = r.price > 0 ? "\(r.price) 金币" : "免费"
         cell.onBuy = { [weak self] in
             let nm = it?.name ?? ""
             let isEgg = nm.contains("宠物蛋") || nm.contains("新手宠物")
