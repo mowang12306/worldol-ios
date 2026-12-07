@@ -60,8 +60,8 @@ enum PanelDynamics {
             }
         }
         if uiID == 52 {
-            // 宠物面板顶上的宠物数据，取列表中第一只
-            guard let pet = p.pets.first else { return nil }
+            // 宠物面板顶上的宠物数据：优先看出战的那只
+            guard let pet = p.activePet ?? p.pets.first else { return nil }
             switch text {
             case "朝比奈实久留": return pet.name
             case "124": return "\(pet.level)"
