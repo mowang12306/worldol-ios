@@ -388,7 +388,7 @@ final class PlayerModel {
     /// 已装备：槽位名 -> 物品 id
     private(set) var equipped: [String: Int] = [:]
     /// 已孵化的宠物（按宠物表 id 记）
-    private(set) var hatched: [Int] = []
+    private(set) var hatched: [String] = []
     /// 出战宠物下标（-1 = 不带）
     var activePetIndex = 0
 
@@ -487,10 +487,10 @@ final class PlayerModel {
             addItem(id, count: 1)
             return "买了 \(it.name)，包里没找到对应宠物，先放进背包"
         }
-        if pets.contains(where: { $0.id == pet.id }) { return "已经有 \(pet.name) 了" }
+        if pets.contains(where: { $0.name == pet.name }) { return "已经有 \(pet.name) 了" }
         guard pets.count < 12 else { return "宠物栏已满 12 只" }
         pets.append(pet)
-        hatched.append(pet.id)
+        hatched.append(pet.name)
         save()
         return "孵化出 \(pet.name)（\(pet.grade) 阶），已进宠物面板"
     }
@@ -536,7 +536,7 @@ final class PlayerModel {
         if let list = d["defeated"] as? [String] { defeated = Set(list) }
         if let eq = d["equipped"] as? [String: Int] { equipped = eq }
         if let ap = d["activePet"] as? Int { activePetIndex = ap }
-        if let hs = d["hatched"] as? [Int] { hatched = hs }
+        if let hs = d["hatched"] as? [String] { hatched = hs }
         if let list = d["bag"] as? [String] {
             bag = list.compactMap { s in
                 let parts = s.split(separator: ":")
@@ -635,8 +635,8 @@ final class PlayerModel {
     private func buildPets() {
         var seen = Set<String>()
         var out: [PetInfo] = []
-        for id in hatched {
-            if let p = GameData.shared.pets.first(where: { $0.id == id }), !seen.contains(p.name) {
+        for nm in hatched {
+            if let p = GameData.shared.pets.first(where: { $0.name == nm }), !seen.contains(p.name) {
                 seen.insert(p.name)
                 out.append(p)
             }
