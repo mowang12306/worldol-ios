@@ -162,14 +162,18 @@ final class UIListViewController: UIViewController {
             imageView.addSubview(sv)
             overlays.append(sv)
         }
-        if id == 2 { layoutBagItems(res) }
+        if id == 2 {
+            layoutEquipSlots(res)
+            layoutBagItems(res)
+        }
     }
 
     /// 背包：把物品图鉴里的图标画进 .ui 里那些空的图标格
     private func layoutBagItems(_ res: UIRenderResult) {
         let bag = PlayerModel.shared.bag
         guard !bag.isEmpty else { return }
-        for (i, slot) in res.slots.enumerated() {
+        let cells = res.slots.filter { $0.minY >= 290 }
+        for (i, slot) in cells.enumerated() {
             guard i < bag.count else { break }
             let rect = CGRect(x: slot.minX * panelScale, y: slot.minY * panelScale,
                               width: slot.width * panelScale, height: slot.height * panelScale)
@@ -213,6 +217,69 @@ final class UIListViewController: UIViewController {
         }
     }
 
+    /// 角色装备位：把身上的装备画进背包面板上半区的格子里
+    private func layoutEquipSlots(_ res: UIRenderResult) {
+        let slots = res.slots.filter { $0.minY < 290 }.sorted { a, b in
+            a.minY == b.minY ? a.minX < b.minX : a.minY < b.minY
+        }
+        guard !slots.isEmpty else { return }
+        let eq = PlayerModel.shared.equipped
+        let worn = EquipSlot.allCases.compactMap { s -> (EquipSlot, Int)? in
+            guard let id = eq[s.rawValue] else { return nil }
+            return (s, id)
+        }
+        for (i, slot) in slots.enumerated() where i < worn.count {
+            let (es, id) = worn[i]
+            guard let it = GameData.shared.item(id: id) else { continue }
+            let rect = CGRect(x: slot.minX * panelScale, y: slot.minY * panelScale,
+                              width: slot.width * panelScale, height: slot.height * panelScale)
+            guard rect.width > 14, rect.height > 14 else { continue }
+
+            let cell = UIView(frame: rect)
+            cell.backgroundColor = UIColor(red: 0.10, green: 0.09, blue: 0.07, alpha: 0.30)
+            cell.layer.cornerRadius = 3
+            cell.isUserInteractionEnabled = true
+            cell.tag = EquipSlot.allCases.firstIndex(of: es) ?? 0
+            cell.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapEquipSlot(_:))))
+
+            if let cg = ImageSetRes.get(it.icon)?.frame(0) {
+                let iv = UIImageView(image: UIImage(cgImage: cg))
+                let side = min(rect.width, rect.height) * 0.82
+                iv.frame = CGRect(x: (rect.width - side) / 2, y: (rect.height - side) / 2,
+                                  width: side, height: side)
+                iv.contentMode = .scaleAspectFit
+                cell.addSubview(iv)
+            } else {
+                let l = UILabel(frame: CGRect(x: 0, y: rect.height * 0.2, width: rect.width, height: rect.height * 0.5))
+                l.text = String(it.name.prefix(1))
+                l.font = .systemFont(ofSize: max(8, rect.height * 0.34))
+                l.textColor = UIColor(red: 0.93, green: 0.86, blue: 0.62, alpha: 1)
+                l.textAlignment = .center
+                cell.addSubview(l)
+            }
+            imageView.addSubview(cell)
+            overlays.append(cell)
+        }
+    }
+
+    @objc private func tapEquipSlot(_ g: UITapGestureRecognizer) {
+        guard let cell = g.view, cell.tag < EquipSlot.allCases.count else { return }
+        let slot = EquipSlot.allCases[cell.tag]
+        let p = PlayerModel.shared
+        guard let id = p.equipped[slot.rawValue], let it = GameData.shared.item(id: id) else { return }
+        let alert = UIAlertController(title: it.name,
+                                      message: "\(slot.rawValue)  ·  战力 +\(it.equipPower)\n\(it.info)",
+                                      preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "卸下", style: .default) { _ in
+            let r = p.unequip(slot: slot)
+            self.cache.removeValue(forKey: 2)
+            self.show()
+            self.toast(r)
+        })
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
+    }
+
     /// 点背包格子：显示物品详情，可用的药就吃一颗
     @objc private func tapBagItem(_ g: UITapGestureRecognizer) {
         guard let cell = g.view, cell.tag < PlayerModel.shared.bag.count else { return }
@@ -222,6 +289,15 @@ final class UIListViewController: UIViewController {
         let alert = UIAlertController(title: "\(it.name) x\(e.count)",
                                       message: "\(it.info)\n单价 \(it.price)  ·  品质 \(it.grade)",
                                       preferredStyle: .alert)
+        if it.isEquipable {
+            alert.message = "\(it.info)\n\(it.equipSlot?.rawValue ?? "")  ·  战力 +\(it.equipPower)  ·  品质 \(it.grade)"
+            alert.addAction(UIAlertAction(title: "装备", style: .default) { _ in
+                let r = PlayerModel.shared.equip(it)
+                self.cache.removeValue(forKey: 2)
+                self.show()
+                self.toast(r)
+            })
+        }
         if it.type == 28 || it.name.contains("药") || it.name.contains("丹") {
             alert.addAction(UIAlertAction(title: "使用", style: .default) { _ in
                 let p = PlayerModel.shared

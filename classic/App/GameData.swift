@@ -47,6 +47,48 @@ struct ItemInfo {
     let info: String
 }
 
+/// 装备位（顺序用原版 items.json 的 type 推出来：0 头 1 身 2 腿 3 肩 4 腰 6 鞋 7 手 8 项链 9 戒指 11 坐骑 24 盾，13~23 是各类武器）
+enum EquipSlot: String, CaseIterable {
+    case head = "头盔"
+    case body = "护甲"
+    case leg = "腿甲"
+    case shoulder = "护肩"
+    case waist = "腰带"
+    case foot = "鞋靴"
+    case hand = "护手"
+    case neck = "项链"
+    case ring = "戒指"
+    case mount = "坐骑"
+    case shield = "盾牌"
+    case weapon = "武器"
+}
+
+extension ItemInfo {
+    var equipSlot: EquipSlot? {
+        switch type {
+        case 0: return .head
+        case 1: return .body
+        case 2: return .leg
+        case 3: return .shoulder
+        case 4: return .waist
+        case 6: return .foot
+        case 7: return .hand
+        case 8: return .neck
+        case 9: return .ring
+        case 11: return .mount
+        case 24: return .shield
+        case 13...23: return .weapon
+        default: return nil
+        }
+    }
+
+    /// 能穿的装备（可堆叠的是材料/消耗品，跳过）
+    var isEquipable: Bool { equipSlot != nil && stack <= 1 }
+
+    /// 装备战力：品质 + 价钱的粗估
+    var equipPower: Int { 1 + grade * 3 + max(0, price) / 150 }
+}
+
 /// NPC 一行（来自 npcs/npcs.json，坐标是 24px 格）
 struct NpcInfo {
     let id: Int
@@ -197,6 +239,8 @@ final class PlayerModel {
     private(set) var defeated = Set<String>()
     /// 背包：物品 id 与数量，顺序即格子顺序
     private(set) var bag: [(id: Int, count: Int)] = []
+    /// 已装备：槽位名 -> 物品 id
+    private(set) var equipped: [String: Int] = [:]
 
     private let saveKey = "wol.save.v1"
 
@@ -218,7 +262,44 @@ final class PlayerModel {
         if bag.isEmpty {
             for it in GameData.shared.items.prefix(5) { bag.append((it.id, 1)) }
         }
+        // 再塞三件新手装备，让装备位不是空的
+        for slot in [EquipSlot.weapon, .body, .head] {
+            if let it = GameData.shared.items.first(where: { $0.equipSlot == slot && $0.isEquipable && $0.grade <= 2 }) {
+                bag.append((it.id, 1))
+            }
+        }
         save()
+    }
+
+    /// 身上的装备战力合计
+    var equipmentPower: Int {
+        equipped.values.reduce(0) { $0 + (GameData.shared.item(id: $1)?.equipPower ?? 0) }
+    }
+
+    /// 穿装备：从背包拿走一件，旧的就回背包
+    @discardableResult
+    func equip(_ it: ItemInfo) -> String {
+        guard let slot = it.equipSlot else { return "\(it.name) 不能装备" }
+        guard let bi = bag.firstIndex(where: { $0.id == it.id }) else { return "背包里没有 \(it.name)" }
+        if let old = equipped[slot.rawValue], old != it.id, bag.count < 60,
+           let oi = GameData.shared.item(id: old) {
+            bag.append((old, 1))
+            _ = oi
+        }
+        bag[bi].count -= 1
+        if bag[bi].count <= 0 { bag.remove(at: bi) }
+        equipped[slot.rawValue] = it.id
+        save()
+        return "已装备 \(it.name)（\(slot.rawValue)）"
+    }
+
+    /// 卸下某格
+    @discardableResult
+    func unequip(slot: EquipSlot) -> String {
+        guard let id = equipped.removeValue(forKey: slot.rawValue) else { return "\(slot.rawValue) 是空的" }
+        if bag.count < 60 { bag.append((id, 1)) }
+        save()
+        return "已卸下 \(GameData.shared.item(id: id)?.name ?? "装备")"
     }
 
     /// 掉落入包，同类叠加
@@ -261,6 +342,7 @@ final class PlayerModel {
         coupon = d["coupon"] as? Int ?? coupon
         yuanbao = d["yuanbao"] as? Int ?? yuanbao
         if let list = d["defeated"] as? [String] { defeated = Set(list) }
+        if let eq = d["equipped"] as? [String: Int] { equipped = eq }
         if let list = d["bag"] as? [String] {
             bag = list.compactMap { s in
                 let parts = s.split(separator: ":")
@@ -278,6 +360,7 @@ final class PlayerModel {
             "coin": coin, "coupon": coupon, "yuanbao": yuanbao,
             "defeated": Array(defeated),
             "bag": bag.map { "\($0.id):\($0.count)" },
+            "equipped": equipped,
         ]
         UserDefaults.standard.set(d, forKey: saveKey)
     }
@@ -301,6 +384,7 @@ final class PlayerModel {
         learned = []
         buildLearned()
         bag = []
+        equipped = [:]
         seedBag()
         save()
     }

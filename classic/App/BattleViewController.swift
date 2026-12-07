@@ -347,7 +347,9 @@ final class BattleViewController: UIViewController {
     private func heroDamage() -> Int {
         let ml = max(1, monster?.level ?? hero.level)
         let ratio = min(2.2, max(0.35, Double(hero.level) / Double(ml)))
-        let pct = Double.random(in: 0.12...0.26) * ratio
+        var pct = Double.random(in: 0.12...0.26) * ratio
+        // 身上装备战力加成：+100 战力约 +25% 伤害
+        pct *= 1 + Double(PlayerModel.shared.equipmentPower) / 400
         return max(1, Int(Double(enemyHPMax) * pct))
     }
 
