@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v18/classic-assets.zip"
+  CLASSIC_ASSETS_URL: "https://github.com/mowang12306/worldol-ios/releases/download/assets-v19/classic-assets.zip"
 
 jobs:
   build:
