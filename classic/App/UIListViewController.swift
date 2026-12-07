@@ -150,6 +150,75 @@ final class UIListViewController: UIViewController {
             imageView.addSubview(sv)
             overlays.append(sv)
         }
+        if id == 2 { layoutBagItems(res) }
+    }
+
+    /// 背包：把物品图鉴里的图标画进 .ui 里那些空的图标格
+    private func layoutBagItems(_ res: UIRenderResult) {
+        let bag = PlayerModel.shared.bag
+        guard !bag.isEmpty else { return }
+        for (i, slot) in res.slots.enumerated() {
+            guard i < bag.count else { break }
+            let rect = CGRect(x: slot.minX * panelScale, y: slot.minY * panelScale,
+                              width: slot.width * panelScale, height: slot.height * panelScale)
+            guard rect.width > 14, rect.height > 14 else { continue }
+            let e = bag[i]
+            guard let it = GameData.shared.item(id: e.id) else { continue }
+
+            let cell = UIView(frame: rect)
+            cell.isUserInteractionEnabled = true
+            cell.tag = i
+            cell.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapBagItem(_:))))
+
+            if let cg = ImageSetRes.get(it.icon)?.frame(0) {
+                let iv = UIImageView(image: UIImage(cgImage: cg))
+                let side = min(rect.width, rect.height) * 0.82
+                iv.frame = CGRect(x: (rect.width - side) / 2, y: (rect.height - side) / 2 * 0.8,
+                                  width: side, height: side)
+                iv.contentMode = .scaleAspectFit
+                cell.addSubview(iv)
+            } else {
+                let l = UILabel(frame: CGRect(x: 0, y: rect.height * 0.2, width: rect.width, height: rect.height * 0.5))
+                l.text = String(it.name.prefix(1))
+                l.font = .systemFont(ofSize: max(8, rect.height * 0.34))
+                l.textColor = UIColor(red: 0.93, green: 0.86, blue: 0.62, alpha: 1)
+                l.textAlignment = .center
+                cell.addSubview(l)
+            }
+
+            if e.count > 1 {
+                let c = UILabel(frame: CGRect(x: rect.width * 0.4, y: rect.height * 0.62,
+                                              width: rect.width * 0.6, height: rect.height * 0.38))
+                c.text = "\(e.count)"
+                c.font = .systemFont(ofSize: max(7, rect.height * 0.26), weight: .bold)
+                c.textColor = .white
+                c.textAlignment = .right
+                cell.addSubview(c)
+            }
+
+            imageView.addSubview(cell)
+            overlays.append(cell)
+        }
+    }
+
+    /// 点背包格子：显示物品详情，可用的药就吃一颗
+    @objc private func tapBagItem(_ g: UITapGestureRecognizer) {
+        guard let cell = g.view, cell.tag < PlayerModel.shared.bag.count else { return }
+        let e = PlayerModel.shared.bag[cell.tag]
+        guard let it = GameData.shared.item(id: e.id) else { return }
+
+        let alert = UIAlertController(title: "\(it.name) x\(e.count)",
+                                      message: "\(it.info)\n单价 \(it.price)  ·  品质 \(it.grade)",
+                                      preferredStyle: .alert)
+        if it.type == 28 || it.name.contains("药") || it.name.contains("丹") {
+            alert.addAction(UIAlertAction(title: "使用", style: .default) { _ in
+                let p = PlayerModel.shared
+                p.usePotion(it)
+                self.show()
+            })
+        }
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
     }
 
     private func show() {

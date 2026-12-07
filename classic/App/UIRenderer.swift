@@ -63,11 +63,14 @@ final class ImageSetRes {
 struct UIRenderResult {
     let image: UIImage
     let lists: [PanelDynamics.ListContent]
+    /// 空图标格子的位置（背包等面板用它填物品图标）
+    var slots: [CGRect] = []
 }
 
 /// 单次绘制的状态：同一位置重复的标签只画第一个（页签切换会共用坐标）
 final class RenderState {
     var labelRects: [CGRect] = []
+    var slots: [CGRect] = []
     func claim(_ r: CGRect) -> Bool {
         for u in labelRects where abs(u.minX - r.minX) < 0.5 && abs(u.minY - r.minY) < 0.5
             && abs(u.width - r.width) < 2 && abs(u.height - r.height) < 2 {
@@ -88,6 +91,7 @@ enum UIRenderer {
               let data = try? Data(contentsOf: dir.appendingPathComponent("\(uiID).ui")),
               let parsed = UIParser(data: data).parseFile() else { return nil }
         let root = parsed.root
+        let state = RenderState()
 
         let fmt = UIGraphicsImageRendererFormat.default()
         fmt.scale = 2
@@ -96,11 +100,11 @@ enum UIRenderer {
         let img = r.image { ctx in
             UIColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: screen))
-            draw(node: root, uiID: uiID, ox: 0, oy: 0, in: ctx.cgContext, state: RenderState())
+            draw(node: root, uiID: uiID, ox: 0, oy: 0, in: ctx.cgContext, state: state)
         }
         var lists: [PanelDynamics.ListContent] = []
         if let l = PanelDynamics.makeList(uiID: uiID, root: root) { lists.append(l) }
-        return UIRenderResult(image: img, lists: lists)
+        return UIRenderResult(image: img, lists: lists, slots: state.slots)
     }
 
     private static func color(_ v: Int, alpha: CGFloat = 1) -> UIColor {
@@ -240,6 +244,9 @@ enum UIRenderer {
                 cg.fill(CGRect(x: rect.minX, y: rect.minY, width: rect.width * ratio, height: rect.height))
             }
         case 1:
+            if node.icon == nil, rect.width > 8, rect.height > 8 {
+                state.slots.append(rect)
+            }
             if let ic = node.icon, let set = ImageSetRes.get(ic.set), let img = set.frame(ic.idx) {
                 let cx = ax + rect.width / 2 + CGFloat(node.attrs[17])
                 let cy = ay + ((ic.anchor & 2) != 0 ? rect.height / 2 : 0) + CGFloat(node.attrs[18])
@@ -271,3 +278,4 @@ enum UIRenderer {
         }
     }
 }
+

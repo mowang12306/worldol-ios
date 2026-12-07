@@ -169,6 +169,7 @@ final class BattleViewController: UIViewController {
     private let enemySprite: String
     private let placeName: String
     private let monster: MonsterInfo?
+    private let tint: UIColor?
 
     /// 打完/逃跑的回调（true = 胜利）
     var onFinish: ((Bool) -> Void)?
@@ -186,15 +187,18 @@ final class BattleViewController: UIViewController {
     private var heroFighter: FighterView!
     private var enemyFighter: FighterView!
     private let heroNameLabel = UILabel()
+    private let heroBar = UIView()
+    private let enemyBar = UIView()
     private let enemyNameLabel = UILabel()
     private let logLabel = UILabel()
     private let buttons = UIStackView()
     private var busy = false
 
-    init(heroSprite: String, enemySprite: String, monster: MonsterInfo?, place: String) {
+    init(heroSprite: String, enemySprite: String, monster: MonsterInfo?, tint: UIColor?, place: String) {
         self.heroSprite = heroSprite
         self.enemySprite = enemySprite
         self.monster = monster
+        self.tint = tint
         self.placeName = place
         super.init(nibName: nil, bundle: nil)
         if let mo = monster {
@@ -216,10 +220,12 @@ final class BattleViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1)
 
-        backdrop.backgroundColor = UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1)
+        backdrop.backgroundColor = (tint ?? UIColor(red: 0.09, green: 0.11, blue: 0.10, alpha: 1))
+            .blend(with: UIColor(red: 0.06, green: 0.06, blue: 0.07, alpha: 1), ratio: 0.55)
         view.addSubview(backdrop)
 
-        ground.backgroundColor = UIColor(red: 0.13, green: 0.17, blue: 0.12, alpha: 1)
+        ground.backgroundColor = (tint ?? UIColor(red: 0.13, green: 0.17, blue: 0.12, alpha: 1))
+            .blend(with: UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1), ratio: 0.3)
         view.addSubview(ground)
 
         heroFighter = FighterView(spriteID: heroSprite)
@@ -236,6 +242,17 @@ final class BattleViewController: UIViewController {
             l.numberOfLines = 2
             l.textAlignment = .center
             view.addSubview(l)
+        }
+
+        for (bg, fg) in [(heroBar, 0), (enemyBar, 1)] {
+            bg.backgroundColor = UIColor(white: 1, alpha: 0.12)
+            bg.layer.cornerRadius = 2
+            let fill = UIView()
+            fill.tag = 100 + fg
+            fill.backgroundColor = fg == 0 ? UIColor(red: 0.42, green: 0.82, blue: 0.45, alpha: 1)
+                                          : UIColor(red: 0.85, green: 0.32, blue: 0.28, alpha: 1)
+            bg.addSubview(fill)
+            view.addSubview(bg)
         }
 
         logLabel.font = .systemFont(ofSize: 12)
@@ -276,6 +293,9 @@ final class BattleViewController: UIViewController {
         heroNameLabel.frame = CGRect(x: 8, y: top + 8, width: w / 2 - 12, height: 34)
         enemyNameLabel.frame = CGRect(x: w / 2 + 4, y: top + 8, width: w / 2 - 12, height: 34)
         logLabel.frame = CGRect(x: 16, y: h * 0.55, width: w - 32, height: 34)
+        heroBar.frame = CGRect(x: 10, y: top + 44, width: w / 2 - 20, height: 5)
+        enemyBar.frame = CGRect(x: w / 2 + 10, y: top + 44, width: w / 2 - 20, height: 5)
+        updateBars()
 
         let scale = min(1.0, w / 320.0) * 1.0
         heroFighter.transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -317,7 +337,19 @@ final class BattleViewController: UIViewController {
     }
 
     private func refreshHeroLabel() {
-        heroNameLabel.text = "\(hero.name)  Lv\(hero.level)\n\(heroHP)/\(heroHPMax)   MP \(heroMP)/\(heroMPMax)"
+        heroNameLabel.text = "\(hero.name)  Lv\(hero.level)\n\(BattleViewController.fmt(heroHP))/\(BattleViewController.fmt(heroHPMax))   MP \(heroMP)/\(heroMPMax)"
+        updateBars()
+    }
+
+    private func updateBars() {
+        if let f = heroBar.viewWithTag(100) {
+            let r = heroHPMax > 0 ? CGFloat(heroHP) / CGFloat(heroHPMax) : 0
+            f.frame = CGRect(x: 0, y: 0, width: heroBar.bounds.width * max(0, min(1, r)), height: heroBar.bounds.height)
+        }
+        if let f = enemyBar.viewWithTag(101) {
+            let r = enemyHPMax > 0 ? CGFloat(enemyHP) / CGFloat(enemyHPMax) : 0
+            f.frame = CGRect(x: 0, y: 0, width: enemyBar.bounds.width * max(0, min(1, r)), height: enemyBar.bounds.height)
+        }
     }
 
     private func syncModel() {
@@ -431,6 +463,7 @@ final class BattleViewController: UIViewController {
             self.enemyFighter.flashHit()
             self.enemyHP = max(0, self.enemyHP - dmg)
             self.enemyNameLabel.text = self.enemyText()
+            self.updateBars()
             self.floatDamage(dmg, at: self.enemyFighter.center,
                              color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
         }
@@ -450,9 +483,24 @@ final class BattleViewController: UIViewController {
             let before = PlayerModel.shared.level
             self.settle(exp: gain)
             let up = PlayerModel.shared.level > before
+            var dropLine = ""
+            if let it = self.rollDrop() {
+                PlayerModel.shared.addItem(it.id)
+                dropLine = "  掉落 \(it.name)"
+            }
             self.logLabel.text = "战斗胜利"
-            self.showResult(up ? "升级！Lv\(PlayerModel.shared.level)" : "战斗胜利  经验 +\(gain)")
+            self.showResult((up ? "升级！Lv\(PlayerModel.shared.level)" : "战斗胜利  经验 +\(gain)") + dropLine)
         }
+    }
+
+    /// 掉落：怪物等级越高，能掉的东西越好
+    private func rollDrop() -> ItemInfo? {
+        guard Double.random(in: 0...1) < 0.6 else { return nil }
+        let lv = monster?.level ?? 1
+        let cap = min(7, max(0, lv / 18))
+        let pool = GameData.shared.items.filter { $0.grade <= cap && $0.type > 0 && !$0.name.isEmpty }
+        guard !pool.isEmpty else { return nil }
+        return pool.randomElement()
     }
 
     private func settle(exp gain: Int) {
@@ -492,6 +540,7 @@ final class BattleViewController: UIViewController {
             self.enemyFighter.flashHit()
             self.enemyHP = max(0, self.enemyHP - dmg)
             self.enemyNameLabel.text = self.enemyText()
+            self.updateBars()
             self.floatDamage(dmg, at: self.enemyFighter.center, color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
@@ -582,5 +631,23 @@ final class BattleViewController: UIViewController {
 
 
 
+
+
+
+'
+
+extension UIColor {
+    /// 与另一色混合，ratio 为另一色占比
+    func blend(with other: UIColor, ratio: CGFloat) -> UIColor {
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 0
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 0
+        getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        other.getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        let t = min(1, max(0, ratio))
+        return UIColor(red: r1 + (r2 - r1) * t, green: g1 + (g2 - g1) * t,
+                       blue: b1 + (b2 - b1) * t, alpha: a1 + (a2 - a1) * t)
+    }
+}
+'
 
 

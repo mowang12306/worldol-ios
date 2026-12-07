@@ -52,6 +52,9 @@ final class MapSceneView: UIView {
     private var monsters: [CharacterView] = []
     private var monsterKeys: [ObjectIdentifier: String] = [:]
     private var monsterInfo: [ObjectIdentifier: MonsterInfo] = [:]
+    private var npcViews: [UIView] = []
+    /// 当前地图地表主色，战斗界面沿用，打斗不跳色
+    private var groundTint: UIColor?
     private let bar = UIStackView()
     private let bar2 = UIStackView()
     private let spriteBar = UIStackView()
@@ -82,7 +85,24 @@ final class MapSceneView: UIView {
     }
 
     /// 在地图上撒几只怪，位置和种类由地图号决定，切回同一张图还是那几只
+    /// 取图片上某点的颜色（用于把地表色带进战斗）
+    static func sample(_ img: UIImage, fx: CGFloat, fy: CGFloat) -> UIColor? {
+        guard let cg = img.cgImage else { return nil }
+        let w = cg.width, h = cg.height
+        let x = min(max(0, Int(CGFloat(w) * fx)), w - 1)
+        let y = min(max(0, Int(CGFloat(h) * fy)), h - 1)
+        var px = [UInt8](repeating: 0, count: 4)
+        guard let cs = CGColorSpace(name: CGColorSpace.sRGB),
+              let ctx = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: cs, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: -CGFloat(x), y: -CGFloat(y), width: CGFloat(w), height: CGFloat(h)))
+        return UIColor(red: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255,
+                       blue: CGFloat(px[2]) / 255, alpha: 1)
+    }
+
     private func spawnMonsters(on image: UIImage) {
+        groundTint = MapSceneViewController.sample(image, fx: 0.5, fy: 0.9)
+            ?? MapSceneViewController.sample(image, fx: 0.1, fy: 0.1)
         monsters.forEach { $0.removeFromSuperview() }
         monsters.removeAll()
         let ids = SpriteCatalog.ids
@@ -106,10 +126,56 @@ final class MapSceneView: UIView {
         }
     }
 
+    /// 原版 NPC：坐标是 24px 格，名字挂在头顶，点名字出对话
+    private func spawnNpcs(on image: UIImage) {
+        npcViews.forEach { $0.removeFromSuperview() }
+        npcViews.removeAll()
+        for n in GameData.shared.npcs(mapID: mapID) {
+            let px = CGFloat(n.x) * 24 + 12
+            let py = CGFloat(n.y) * 24 + 20
+            guard px >= 0, py >= 0, px <= image.size.width, py <= image.size.height else { continue }
+
+            // 人（有精灵才画），不参与点击，免得挡走路
+            if SpriteCatalog.ids.contains("\(n.icon)") {
+                let body = CharacterView(spriteID: "\(n.icon)", feet: CGPoint(x: px, y: py))
+                body.isUserInteractionEnabled = false
+                body.alpha = 0.98
+                imageView.addSubview(body)
+                npcViews.append(body)
+            }
+
+            let label = UILabel(frame: CGRect(x: px - 44, y: py - 34, width: 88, height: 13))
+            label.text = n.name
+            label.font = .systemFont(ofSize: 10, weight: .medium)
+            label.textColor = UIColor(red: 1, green: 0.95, blue: 0.72, alpha: 1)
+            label.textAlignment = .center
+            label.backgroundColor = UIColor(white: 0, alpha: 0.28)
+            label.layer.cornerRadius = 3
+            label.clipsToBounds = true
+            label.isUserInteractionEnabled = true
+            label.accessibilityLabel = n.name
+            label.accessibilityHint = n.talk
+            label.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapNpc(_:))))
+            imageView.addSubview(label)
+            npcViews.append(label)
+        }
+    }
+
+    @objc private func tapNpc(_ g: UITapGestureRecognizer) {
+        guard let v = g.view, let name = v.accessibilityLabel else { return }
+        let talk = v.accessibilityHint ?? ""
+        let a = UIAlertController(title: name,
+                                  message: talk.isEmpty ? "（他没有说话）" : talk,
+                                  preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: "好", style: .default))
+        window?.rootViewController?.present(a, animated: true)
+    }
+
     private func fight(monster: CharacterView) {
         guard let hero = character else { return }
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: monster.spriteID,
                                       monster: monsterInfo[ObjectIdentifier(monster)],
+                                      tint: groundTint,
                                       place: "\(MapRenderer.name(mapID: mapID))")
         let key = monsterKeys[ObjectIdentifier(monster)]
         vc.onFinish = { [weak self, weak monster] win in
@@ -249,6 +315,7 @@ final class MapSceneView: UIView {
             hud.text = "  \(MapRenderer.name(mapID: mapID)) · 地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件"
             buildBars()
             spawnMonsters(on: img)
+            spawnNpcs(on: img)
             updateHUD()
         } else {
             hud.text = "  地图资源缺失"
@@ -513,6 +580,8 @@ enum MapRenderer {
         return nil
     }
 }
+
+
 
 
 

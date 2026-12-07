@@ -35,12 +35,37 @@ struct MonsterInfo {
     var expReward: Int { max(8, level * 6 + hp / 20) }
 }
 
+/// 物品一行（来自 reference305/items.json）
+struct ItemInfo {
+    let id: Int
+    let name: String
+    let icon: Int
+    let type: Int
+    let grade: Int
+    let price: Int
+    let stack: Int
+    let info: String
+}
+
+/// NPC 一行（来自 npcs/npcs.json，坐标是 24px 格）
+struct NpcInfo {
+    let id: Int
+    let name: String
+    let x: Int
+    let y: Int
+    let icon: Int
+    let talk: String
+    let type: Int
+}
+
 final class GameData {
     static let shared = GameData()
 
     private(set) var skills: [SkillInfo] = []
     private(set) var pets: [PetInfo] = []
     private(set) var monsters: [MonsterInfo] = []
+    private(set) var items: [ItemInfo] = []
+    private(set) var npcsByMap: [String: [NpcInfo]] = [:]
 
     private init() {
         load()
@@ -90,6 +115,48 @@ final class GameData {
                                    hit: o["hit"] as? Int ?? 60)
             }
         }
+        loadNpcs(d)
+        if let data = try? Data(contentsOf: d.appendingPathComponent("items.json")),
+           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            items = arr.compactMap { o in
+                guard let name = o["name"] as? String, !name.isEmpty else { return nil }
+                return ItemInfo(id: o["id"] as? Int ?? 0,
+                                name: name,
+                                icon: o["icon"] as? Int ?? 0,
+                                type: o["type"] as? Int ?? 0,
+                                grade: o["grade"] as? Int ?? 0,
+                                price: o["price"] as? Int ?? 0,
+                                stack: o["stack"] as? Int ?? 1,
+                                info: o["info"] as? String ?? "")
+            }
+        }
+    }
+
+    private func loadNpcs(_ dir: URL) {
+        guard let data = try? Data(contentsOf: dir.appendingPathComponent("npcs.json")),
+              let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return }
+        var out: [String: [NpcInfo]] = [:]
+        for (mapID, v) in obj {
+            guard let d = v as? [String: Any], let rows = d["npcs"] as? [[String: Any]] else { continue }
+            out[mapID] = rows.compactMap { o in
+                let nm = (o["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if nm.isEmpty { return nil }
+                return NpcInfo(id: o["id"] as? Int ?? 0, name: nm,
+                               x: o["x"] as? Int ?? 0, y: o["y"] as? Int ?? 0,
+                               icon: o["icon"] as? Int ?? 0,
+                               talk: o["talk"] as? String ?? "",
+                               type: o["type"] as? Int ?? 0)
+            }
+        }
+        npcsByMap = out
+    }
+
+    func item(id: Int) -> ItemInfo? {
+        items.first { $0.id == id }
+    }
+
+    func npcs(mapID: String) -> [NpcInfo] {
+        npcsByMap[mapID] ?? []
     }
 
     /// 按地图号 + 序号取一只怪物：同一张图的怪固定，等级围绕该图难度梯度浮动
@@ -128,6 +195,8 @@ final class PlayerModel {
     private(set) var pets: [PetInfo] = []
     /// 打掉的怪：地图号#序号
     private(set) var defeated = Set<String>()
+    /// 背包：物品 id 与数量，顺序即格子顺序
+    private(set) var bag: [(id: Int, count: Int)] = []
 
     private let saveKey = "wol.save.v1"
 
@@ -135,6 +204,44 @@ final class PlayerModel {
         load()
         buildLearned()
         buildPets()
+        if bag.isEmpty { seedBag() }
+    }
+
+    /// 新档先塞几件基础物品，让背包不是空的
+    private func seedBag() {
+        let want = ["灵草", "活力药草", "回城卷", "金创药", "凝神丹"]
+        for n in want {
+            if let it = GameData.shared.items.first(where: { $0.name == n }) {
+                bag.append((it.id, 1 + (it.id % 5)))
+            }
+        }
+        if bag.isEmpty {
+            for it in GameData.shared.items.prefix(5) { bag.append((it.id, 1)) }
+        }
+        save()
+    }
+
+    /// 掉落入包，同类叠加
+    func addItem(_ id: Int, count: Int = 1) {
+        guard count > 0 else { return }
+        if let i = bag.firstIndex(where: { $0.id == id }) {
+            let maxStack = max(1, GameData.shared.item(id: id)?.stack ?? 1)
+            bag[i].count = min(maxStack, bag[i].count + count)
+        } else if bag.count < 60 {
+            bag.append((id, count))
+        }
+        save()
+    }
+
+    /// 吃药：按品质回血回蓝，扣掉一个
+    func usePotion(_ it: ItemInfo) {
+        guard let i = bag.firstIndex(where: { $0.id == it.id }) else { return }
+        let heal = max(30, hpMax * (6 + it.grade * 4) / 100)
+        hp = min(hpMax, hp + heal)
+        mp = min(mpMax, mp + heal / 2)
+        bag[i].count -= 1
+        if bag[i].count <= 0 { bag.remove(at: i) }
+        save()
     }
 
     // MARK: - 存档
@@ -154,6 +261,13 @@ final class PlayerModel {
         coupon = d["coupon"] as? Int ?? coupon
         yuanbao = d["yuanbao"] as? Int ?? yuanbao
         if let list = d["defeated"] as? [String] { defeated = Set(list) }
+        if let list = d["bag"] as? [String] {
+            bag = list.compactMap { s in
+                let parts = s.split(separator: ":")
+                guard parts.count == 2, let id = Int(parts[0]), let c = Int(parts[1]) else { return nil }
+                return (id, c)
+            }
+        }
     }
 
     func save() {
@@ -163,6 +277,7 @@ final class PlayerModel {
             "exp": exp, "expNext": expNext,
             "coin": coin, "coupon": coupon, "yuanbao": yuanbao,
             "defeated": Array(defeated),
+            "bag": bag.map { "\($0.id):\($0.count)" },
         ]
         UserDefaults.standard.set(d, forKey: saveKey)
     }
@@ -185,6 +300,8 @@ final class PlayerModel {
         mpMax = 640; mp = 640
         learned = []
         buildLearned()
+        bag = []
+        seedBag()
         save()
     }
 
@@ -222,3 +339,4 @@ final class PlayerModel {
         pets = out
     }
 }
+

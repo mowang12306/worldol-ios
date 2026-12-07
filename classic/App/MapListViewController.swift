@@ -28,11 +28,15 @@ final class MapListViewController: UITableViewController {
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "cell")
 
         let header = UILabel(frame: CGRect(x: 0, y: 0, width: 0, height: 34))
-        header.text = "  场景数据来自 APK 内 maps305，共 \(MapRenderer.availableMapIDs().count) 张"
+        let p = PlayerModel.shared
+        header.text = "  \(p.name) Lv\(p.level) · 铜钱 \(p.coin) · 背包 \(p.bag.count) 件   |   场景 \(MapRenderer.availableMapIDs().count) 张"
         header.font = UIFont.systemFont(ofSize: 11)
         header.textColor = UIColor(white: 0.6, alpha: 1)
         header.backgroundColor = view.backgroundColor
         tableView.tableHeaderView = header
+
+        navigationItem.rightBarButtonItem = UIBarButtonItem(title: "存档", style: .plain,
+                                                             target: self, action: #selector(openSave))
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let list = MapRenderer.availableMapIDs().map { id -> Scene in
@@ -44,6 +48,22 @@ final class MapListViewController: UITableViewController {
     }
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+
+    @objc private func openSave() {
+        let p = PlayerModel.shared
+        let msg = "等级 \(p.level)  经验 \(p.exp)/\(p.expNext)\n生命 \(p.hp)/\(p.hpMax)  法力 \(p.mp)/\(p.mpMax)\n铜钱 \(p.coin)  礼券 \(p.coupon)  元宝 \(p.yuanbao)\n背包 \(p.bag.count) 件  已打怪 \(p.defeated.count) 只"
+        let a = UIAlertController(title: "存档", message: msg, preferredStyle: .actionSheet)
+        a.addAction(UIAlertAction(title: "保存", style: .default) { _ in p.save() })
+        a.addAction(UIAlertAction(title: "重置存档（清空进度）", style: .destructive) { _ in
+            p.reset()
+            self.tableView.reloadData()
+        })
+        a.addAction(UIAlertAction(title: "取消", style: .cancel))
+        if let pop = a.popoverPresentationController {
+            pop.barButtonItem = navigationItem.rightBarButtonItem
+        }
+        present(a, animated: true)
+    }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         scenes.count
@@ -73,3 +93,5 @@ final class MapListViewController: UITableViewController {
         navigationController?.pushViewController(vc, animated: true)
     }
 }
+
+
