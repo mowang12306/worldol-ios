@@ -83,7 +83,10 @@ final class PlayerModel {
             var i = 0
             while learned.count < want && i < pool.count {
                 let s = pool[i]
-                learned.append((s, min(s.maxLevel, level)))
+                // 前 16 个练满，剩下几个还没练起来（和「剩余技能点」对得上）
+                let n = learned.count
+                let lv = n < 16 ? s.maxLevel : max(1, s.maxLevel - (n - 15) * 2)
+                learned.append((s, min(lv, level)))
                 i += step
             }
         }

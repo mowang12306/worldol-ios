@@ -97,10 +97,6 @@ enum UIRenderer {
             UIColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: screen))
             draw(node: root, ox: 0, oy: 0, in: ctx.cgContext, state: RenderState())
-            // 背包：运行时格子
-            if uiID == 2, let box = PanelDynamics.contentRect(root: root) {
-                PanelDynamics.drawBagGrid(ctx.cgContext, rect: box.insetBy(dx: 2, dy: 2))
-            }
         }
         var lists: [PanelDynamics.ListContent] = []
         if let l = PanelDynamics.makeList(uiID: uiID, root: root) { lists.append(l) }

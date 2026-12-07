@@ -15,29 +15,18 @@ enum PanelDynamics {
         let image: UIImage          // 整张列表图，竖向可滚
     }
 
-    /// 找到面板里那块"空着的容器"——原版就是在这里运行时塞内容
-    static func contentRect(root: UINode) -> CGRect? {
-        var best: CGRect?
-        var bestArea: CGFloat = 0
-
-        func walk(_ n: UINode, ox: CGFloat, oy: CGFloat) {
-            let f = n.frame
-            let abs = CGRect(x: ox + f.minX, y: oy + f.minY, width: f.width, height: f.height)
-            let isBox = [50, 51, 52, 53].contains(n.type)
-            if isBox && n.children.isEmpty {
-                let covers = abs.width >= 316 && abs.height >= 460
-                if !covers && abs.width >= 200 && abs.height >= 100 {
-                    let a = abs.width * abs.height
-                    if a > bestArea {
-                        bestArea = a
-                        best = abs
-                    }
-                }
-            }
-            for c in n.children { walk(c, ox: abs.minX, oy: abs.minY) }
+    /// 面板里留给运行时内容的那块区域（320×480 坐标系，从 .ui 控件树量出来的）
+    static func contentRect(uiID: Int, root: UINode) -> CGRect? {
+        switch uiID {
+        case 32:
+            // 技能面板：GWindow [15,70,290,386]
+            return CGRect(x: 19, y: 74, width: 282, height: 378)
+        case 52:
+            // 宠物面板：列表区 [23,225,304,150]，右边被面板裁到 309
+            return CGRect(x: 23, y: 229, width: 286, height: 146)
+        default:
+            return nil
         }
-        walk(root, ox: 0, oy: 0)
-        return best
     }
 
     /// 技能面板（32）：已学技能列表
@@ -73,7 +62,7 @@ enum PanelDynamics {
 
     static func makeList(uiID: Int, root: UINode) -> ListContent? {
         guard let rows = rows(for: uiID), !rows.isEmpty,
-              let rect = contentRect(root: root) else { return nil }
+              let rect = contentRect(uiID: uiID, root: root) else { return nil }
         let rowH: CGFloat = uiID == 52 ? 22 : 24
         let h = max(rect.height, rowH * CGFloat(rows.count))
         let fmt = UIGraphicsImageRendererFormat.default()
@@ -108,34 +97,12 @@ enum PanelDynamics {
                                             withAttributes: valAttrs)
                 if !row.tag.isEmpty {
                     let ts = (row.tag as NSString).size(withAttributes: valAttrs)
-                    (row.tag as NSString).draw(at: CGPoint(x: rect.width - 14 - vs.width - ts.width,
+                    (row.tag as NSString).draw(at: CGPoint(x: rect.width - 16 - vs.width - ts.width,
                                                            y: y + (rowH - 14) / 2),
                                                withAttributes: [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: dim])
                 }
             }
         }
         return ListContent(rect: rect, rowHeight: rowH, image: img)
-    }
-
-    /// 背包面板（2）：空背包格子
-    static func drawBagGrid(_ cg: CGContext, rect: CGRect) {
-        let cell: CGFloat = 46
-        let gap: CGFloat = 2
-        let cols = max(1, Int((rect.width - gap) / (cell + gap)))
-        let rows = max(1, Int((rect.height - gap) / (cell + gap)))
-        let totalW = CGFloat(cols) * cell + CGFloat(cols - 1) * gap
-        let x0 = rect.minX + (rect.width - totalW) / 2
-        for r in 0..<rows {
-            for c in 0..<cols {
-                let x = x0 + CGFloat(c) * (cell + gap)
-                let y = rect.minY + gap + CGFloat(r) * (cell + gap)
-                let box = CGRect(x: x, y: y, width: cell, height: cell)
-                UIColor(white: 1, alpha: 0.05).setFill()
-                cg.fill(box)
-                UIColor(red: 0.55, green: 0.45, blue: 0.28, alpha: 0.45).setStroke()
-                cg.setLineWidth(1)
-                cg.stroke(box.insetBy(dx: 0.5, dy: 0.5))
-            }
-        }
     }
 }
