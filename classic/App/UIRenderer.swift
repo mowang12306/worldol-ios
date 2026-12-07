@@ -59,12 +59,31 @@ final class ImageSetRes {
     }
 }
 
+/// 渲染结果：底图 + 需要单独滚动的列表
+struct UIRenderResult {
+    let image: UIImage
+    let lists: [PanelDynamics.ListContent]
+}
+
+/// 单次绘制的状态：同一位置重复的标签只画第一个（页签切换会共用坐标）
+final class RenderState {
+    var labelRects: [CGRect] = []
+    func claim(_ r: CGRect) -> Bool {
+        for u in labelRects where abs(u.minX - r.minX) < 0.5 && abs(u.minY - r.minY) < 0.5
+            && abs(u.width - r.width) < 2 && abs(u.height - r.height) < 2 {
+            return false
+        }
+        labelRects.append(r)
+        return true
+    }
+}
+
 /// 把 .ui 控件树画成一张图（对应 GameView.drawFrameBox / drawBoxCorner / GIcon.paint）
 enum UIRenderer {
 
     static let screen = CGSize(width: 320, height: 480)
 
-    static func render(uiID: Int) -> UIImage? {
+    static func render(uiID: Int) -> UIRenderResult? {
         guard let dir = Bundle.main.url(forResource: "ui", withExtension: nil, subdirectory: "Assets"),
               let data = try? Data(contentsOf: dir.appendingPathComponent("\(uiID).ui")),
               let parsed = UIParser(data: data).parseFile() else { return nil }
@@ -74,11 +93,18 @@ enum UIRenderer {
         fmt.scale = 2
         fmt.opaque = true
         let r = UIGraphicsImageRenderer(size: screen, format: fmt)
-        return r.image { ctx in
+        let img = r.image { ctx in
             UIColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: screen))
-            draw(node: root, ox: 0, oy: 0, in: ctx.cgContext)
+            draw(node: root, ox: 0, oy: 0, in: ctx.cgContext, state: RenderState())
+            // 背包：运行时格子
+            if uiID == 2, let box = PanelDynamics.contentRect(root: root) {
+                PanelDynamics.drawBagGrid(ctx.cgContext, rect: box.insetBy(dx: 2, dy: 2))
+            }
         }
+        var lists: [PanelDynamics.ListContent] = []
+        if let l = PanelDynamics.makeList(uiID: uiID, root: root) { lists.append(l) }
+        return UIRenderResult(image: img, lists: lists)
     }
 
     private static func color(_ v: Int, alpha: CGFloat = 1) -> UIColor {
@@ -195,7 +221,7 @@ enum UIRenderer {
         }
     }
 
-    static func draw(node: UINode, ox: CGFloat, oy: CGFloat, in cg: CGContext) {
+    static func draw(node: UINode, ox: CGFloat, oy: CGFloat, in cg: CGContext, state: RenderState) {
         let f = node.frame
         let ax = ox + f.minX, ay = oy + f.minY
         let rect = CGRect(x: ax, y: ay, width: f.width, height: f.height)
@@ -230,19 +256,21 @@ enum UIRenderer {
         }
 
         if (node.type == 4 || node.type == 5), let text = node.text, !text.isEmpty {
-            let col = node.textColors.isEmpty ? UIColor.white : color(node.textColors[0])
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 12),
-                .foregroundColor: col
-            ]
-            let size = (text as NSString).size(withAttributes: attrs)
-            (text as NSString).draw(at: CGPoint(x: ax + (rect.width - size.width) / 2,
-                                                y: ay + (rect.height - size.height) / 2),
-                                    withAttributes: attrs)
+            if state.claim(rect) {
+                let col = node.textColors.isEmpty ? UIColor.white : color(node.textColors[0])
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: 12),
+                    .foregroundColor: col
+                ]
+                let size = (text as NSString).size(withAttributes: attrs)
+                (text as NSString).draw(at: CGPoint(x: ax + (rect.width - size.width) / 2,
+                                                    y: ay + (rect.height - size.height) / 2),
+                                        withAttributes: attrs)
+            }
         }
 
         for c in node.children {
-            draw(node: c, ox: ax, oy: ay, in: cg)
+            draw(node: c, ox: ax, oy: ay, in: cg, state: state)
         }
     }
 }

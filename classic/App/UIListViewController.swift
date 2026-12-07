@@ -1,6 +1,6 @@
 import UIKit
 
-/// 原版界面浏览：把 assets/ui/<id>.ui 解析并渲染成图片
+/// 原版界面：把 assets/ui/<id>.ui 解析并渲染，运行时列表（技能/宠物）叠在对应位置可滚动
 final class UIListViewController: UIViewController {
 
     private static let ids: [Int] = {
@@ -37,9 +37,11 @@ final class UIListViewController: UIViewController {
     private let imageView = UIImageView()
     private let titleLabel = UILabel()
     private let bar = UIStackView()
+    private var overlays: [UIView] = []
     private var index = 0
-    private var cache: [Int: UIImage] = [:]
+    private var cache: [Int: UIRenderResult] = [:]
     private let startID: Int?
+    private var panelScale: CGFloat = 1
 
     init(startID: Int? = nil) {
         self.startID = startID
@@ -52,8 +54,9 @@ final class UIListViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = UIColor(red: 0.05, green: 0.05, blue: 0.06, alpha: 1)
 
-        imageView.contentMode = .scaleAspectFit
+        imageView.contentMode = .scaleToFill
         imageView.backgroundColor = .black
+        imageView.clipsToBounds = true
         view.addSubview(imageView)
 
         titleLabel.textColor = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
@@ -93,10 +96,18 @@ final class UIListViewController: UIViewController {
         super.viewDidLayoutSubviews()
         let top = view.safeAreaInsets.top
         let bottom = view.safeAreaInsets.bottom
+        let barH: CGFloat = 44
         titleLabel.frame = CGRect(x: 0, y: top, width: view.bounds.width, height: 28)
-        bar.frame = CGRect(x: 0, y: view.bounds.height - bottom - 44, width: view.bounds.width, height: 44)
-        let h = view.bounds.height - top - 28 - bottom - 44
-        imageView.frame = CGRect(x: 0, y: top + 28, width: view.bounds.width, height: max(0, h))
+        bar.frame = CGRect(x: 0, y: view.bounds.height - bottom - barH, width: view.bounds.width, height: barH)
+
+        let areaY = top + 28
+        let areaH = max(0, view.bounds.height - bottom - barH - areaY)
+        let scale = min(view.bounds.width / UIRenderer.screen.width, areaH / UIRenderer.screen.height)
+        let w = UIRenderer.screen.width * scale
+        let h = UIRenderer.screen.height * scale
+        imageView.frame = CGRect(x: (view.bounds.width - w) / 2, y: areaY + (areaH - h) / 2, width: w, height: h)
+        panelScale = scale
+        layoutOverlays()
     }
 
     @objc private func prevUI() { shift(-1) }
@@ -104,7 +115,6 @@ final class UIListViewController: UIViewController {
     @objc private func close() { dismiss(animated: true) }
 
     @objc private func onTapImage() {
-        // 直接打开某个面板时，点图即关；浏览模式点图无动作
         if startID != nil { dismiss(animated: true) }
     }
 
@@ -114,6 +124,34 @@ final class UIListViewController: UIViewController {
         show()
     }
 
+    private func layoutOverlays() {
+        for v in overlays {
+            v.removeFromSuperview()
+        }
+        overlays.removeAll()
+        guard index < UIListViewController.ids.count else { return }
+        let id = UIListViewController.ids[index]
+        guard let res = cache[id] else { return }
+        for list in res.lists {
+            let sv = UIScrollView(frame: CGRect(x: list.rect.minX * panelScale,
+                                                y: list.rect.minY * panelScale,
+                                                width: list.rect.width * panelScale,
+                                                height: list.rect.height * panelScale))
+            sv.showsVerticalScrollIndicator = true
+            sv.indicatorStyle = .white
+            sv.backgroundColor = .clear
+            let iv = UIImageView(image: list.image)
+            iv.frame = CGRect(x: 0, y: 0,
+                              width: list.rect.width * panelScale,
+                              height: list.image.size.height * panelScale)
+            iv.contentMode = .scaleToFill
+            sv.contentSize = iv.frame.size
+            sv.addSubview(iv)
+            imageView.addSubview(sv)
+            overlays.append(sv)
+        }
+    }
+
     private func show() {
         guard index < UIListViewController.ids.count else {
             titleLabel.text = "没有 ui 资源"
@@ -121,18 +159,20 @@ final class UIListViewController: UIViewController {
         }
         let id = UIListViewController.ids[index]
         titleLabel.text = "\(id) · \(UIListViewController.title(of: id))  [\(index + 1)/\(UIListViewController.ids.count)]"
-        if let img = cache[id] {
-            imageView.image = img
+        if let res = cache[id] {
+            imageView.image = res.image
+            layoutOverlays()
             return
         }
         imageView.image = nil
         DispatchQueue.global(qos: .userInitiated).async {
-            let img = UIRenderer.render(uiID: id)
+            let res = UIRenderer.render(uiID: id)
             DispatchQueue.main.async {
-                self.cache[id] = img
+                if let r = res { self.cache[id] = r }
                 if self.index < UIListViewController.ids.count,
                    UIListViewController.ids[self.index] == id {
-                    self.imageView.image = img
+                    self.imageView.image = res?.image
+                    self.layoutOverlays()
                 }
             }
         }
