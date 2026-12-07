@@ -101,8 +101,8 @@ final class MapSceneView: UIView {
     }
 
     private func spawnMonsters(on image: UIImage) {
-        groundTint = MapSceneViewController.sample(image, fx: 0.5, fy: 0.9)
-            ?? MapSceneViewController.sample(image, fx: 0.1, fy: 0.1)
+        groundTint = MapSceneView.sample(image, fx: 0.5, fy: 0.9)
+            ?? MapSceneView.sample(image, fx: 0.1, fy: 0.1)
         monsters.forEach { $0.removeFromSuperview() }
         monsters.removeAll()
         let ids = SpriteCatalog.ids
@@ -258,6 +258,7 @@ final class MapSceneView: UIView {
         let ids = SpriteCatalog.ids.filter { $0 != hero.spriteID }
         let enemy = ids.isEmpty ? "200" : ids[Int.random(in: 0..<ids.count)]
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: enemy,
+                                      monster: nil, tint: groundTint,
                                       place: MapRenderer.name(mapID: mapID))
         window?.rootViewController?.present(vc, animated: true)
     }
