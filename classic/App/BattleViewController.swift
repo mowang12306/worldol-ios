@@ -634,7 +634,6 @@ final class BattleViewController: UIViewController {
 
 
 
-'
 
 extension UIColor {
     /// 与另一色混合，ratio 为另一色占比
@@ -648,6 +647,3 @@ extension UIColor {
                        blue: b1 + (b2 - b1) * t, alpha: a1 + (a2 - a1) * t)
     }
 }
-'
-
-
