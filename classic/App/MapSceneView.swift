@@ -415,6 +415,40 @@ enum MapRenderer {
             ctx.fill(CGRect(origin: .zero, size: size))
             let cg = ctx.cgContext
 
+            // 地表底色：拿这张图自己的地形块，取中心 24×24 拼平，避免接缝
+            if let tilesArr = root["tiles"] as? [[Any]] {
+                var ids = Set<String>()
+                for t in tilesArr where !t.isEmpty {
+                    let raw = String(describing: t[0])
+                    ids.insert(raw.split(separator: "_").first.map(String.init) ?? raw)
+                }
+                var baseID = "106"
+                for g in ["369", "497", "380", "106", "384", "477", "1234", "490", "302", "416", "304"]
+                where ids.contains(g) {
+                    baseID = g
+                    break
+                }
+                if let img = tile(baseID), let cgImg = img.cgImage {
+                    let w = CGFloat(cgImg.width), h = CGFloat(cgImg.height)
+                    let cw = min(24, w), ch = min(24, h)
+                    let crop = CGRect(x: floor((w - cw) / 2), y: floor((h - ch) / 2),
+                                      width: cw, height: ch)
+                    if let part = cgImg.cropping(to: crop) {
+                        let patch = UIImage(cgImage: part)
+                        var y: CGFloat = 0
+                        while y < size.height {
+                            var x: CGFloat = 0
+                            while x < size.width {
+                                patch.draw(in: CGRect(x: x, y: y, width: cw, height: ch))
+                                x += cw
+                            }
+                            y += ch
+                        }
+                        drawn += 1
+                    }
+                }
+            }
+
             // 地面/地表补丁（maps305 的 tiles 表：[资源id, 变体, 列, 行]）
             if let tiles = root["tiles"] as? [[Any]] {
                 for t in tiles where t.count >= 4 {
