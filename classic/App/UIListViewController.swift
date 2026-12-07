@@ -159,6 +159,18 @@ final class UIListViewController: UIViewController {
                     sv.addSubview(b)
                 }
             }
+            if id == 52 {
+                // 宠物面板：点了切出战宠物
+                let rowH = list.rowHeight * panelScale
+                for i in 0..<PanelDynamics.petRows().count {
+                    let b = UIButton(type: .custom)
+                    b.frame = CGRect(x: 0, y: CGFloat(i) * rowH,
+                                     width: iv.frame.width, height: rowH)
+                    b.tag = i
+                    b.addTarget(self, action: #selector(tapPetRow(_:)), for: .touchUpInside)
+                    sv.addSubview(b)
+                }
+            }
             imageView.addSubview(sv)
             overlays.append(sv)
         }
@@ -325,6 +337,35 @@ final class UIListViewController: UIViewController {
                 self.cache.removeValue(forKey: 32)
                 self.show()
                 self.toast(r)
+            })
+        }
+        alert.addAction(UIAlertAction(title: "关闭", style: .cancel))
+        present(alert, animated: true)
+    }
+
+    @objc private func tapPetRow(_ b: UIButton) {
+        let p = PlayerModel.shared
+        let i = b.tag
+        guard i >= 0, i < p.pets.count else { return }
+        let pet = p.pets[i]
+        let isActive = p.activePetIndex == i
+        let msg = "\(pet.quality) · \(pet.family) · \(pet.grade)阶\n生命 \(pet.hp)  法力 \(pet.mp)  成长 \(pet.grow)\n攻击 \(pet.attackMin)~\(pet.attackMax)"
+        let alert = UIAlertController(title: pet.name, message: msg, preferredStyle: .alert)
+        if !isActive {
+            alert.addAction(UIAlertAction(title: "出战", style: .default) { _ in
+                p.activePetIndex = i
+                p.save()
+                self.cache.removeValue(forKey: 52)
+                self.show()
+                self.toast("\(pet.name) 出战")
+            })
+        } else {
+            alert.addAction(UIAlertAction(title: "收回", style: .default) { _ in
+                p.activePetIndex = -1
+                p.save()
+                self.cache.removeValue(forKey: 52)
+                self.show()
+                self.toast("\(pet.name) 收回")
             })
         }
         alert.addAction(UIAlertAction(title: "关闭", style: .cancel))

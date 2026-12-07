@@ -187,6 +187,8 @@ final class BattleViewController: UIViewController {
     private let ground = UIImageView()
     private var heroFighter: FighterView!
     private var enemyFighter: FighterView!
+    private var petFighter: FighterView?
+    private var petNameLabel: UILabel?
     private let heroNameLabel = UILabel()
     private let heroBar = UIView()
     private let enemyBar = UIView()
@@ -259,6 +261,20 @@ final class BattleViewController: UIViewController {
         enemyFighter.transform = CGAffineTransform(scaleX: -1, y: 1)
         view.addSubview(enemyFighter)
 
+        // 出战宠物：有对应精灵就站到人物身后
+        if let pet = PlayerModel.shared.activePet, SpriteCatalog.ids.contains("\(pet.icon)") {
+            let f = FighterView(spriteID: "\(pet.icon)")
+            view.addSubview(f)
+            petFighter = f
+            let l = UILabel()
+            l.font = .systemFont(ofSize: 10, weight: .medium)
+            l.textColor = UIColor(red: 0.72, green: 0.90, blue: 0.72, alpha: 1)
+            l.text = pet.name
+            l.textAlignment = .center
+            view.addSubview(l)
+            petNameLabel = l
+        }
+
         for l in [heroNameLabel, enemyNameLabel] {
             l.font = .systemFont(ofSize: 11, weight: .medium)
             l.textColor = UIColor(red: 0.93, green: 0.80, blue: 0.52, alpha: 1)
@@ -325,6 +341,11 @@ final class BattleViewController: UIViewController {
         enemyFighter.transform = CGAffineTransform(scaleX: -scale, y: scale)
         heroFighter.feet = CGPoint(x: w * 0.30, y: h * 0.72)
         enemyFighter.feet = CGPoint(x: w * 0.72, y: h * 0.72)
+        if let f = petFighter {
+            f.transform = CGAffineTransform(scaleX: scale * 0.62, y: scale * 0.62)
+            f.feet = CGPoint(x: w * 0.30 - 46 * scale, y: h * 0.745)
+            petNameLabel?.frame = CGRect(x: f.center.x - 34, y: f.center.y - 12, width: 68, height: 12)
+        }
 
         let bh: CGFloat = 42
         buttons.frame = CGRect(x: 12, y: h - bottom - bh - 10, width: w - 24, height: bh)
@@ -568,6 +589,10 @@ final class BattleViewController: UIViewController {
             self.updateBars()
             self.floatDamage(dmg, at: self.enemyFighter.center, color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.44) { [weak self] in
+            guard let self = self, self.enemyHP > 0 else { return }
+            self.petStrike()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
             guard let self = self else { return }
             if self.enemyHP <= 0 {
@@ -576,6 +601,26 @@ final class BattleViewController: UIViewController {
                 self.enemyTurn()
             }
         }
+    }
+
+    /// 宠物补刀：一半几率跟着打一下
+    private func petStrike() {
+        guard let p = PlayerModel.shared.activePet, let f = petFighter else { return }
+        guard Double.random(in: 0...1) < 0.5, enemyHP > 0 else { return }
+        let lo = max(1, p.attackMin)
+        let hi = max(lo + 1, p.attackMax)
+        let raw = Int.random(in: lo...hi) / 10 + p.level * 2 + p.grow / 3
+        let dmg = max(1, min(enemyHP, min(Int(Double(enemyHPMax) * 0.22), raw)))
+        logLabel.text = "\(p.name) 助战，造成 \(dmg) 伤害"
+        f.playOnce(f.attackAnim) { [weak self] in
+            self?.petFighter?.play(self?.petFighter?.idleAnim ?? 0)
+        }
+        f.lunge(dx: 14)
+        enemyFighter.flashHit()
+        enemyHP = max(0, enemyHP - dmg)
+        enemyNameLabel.text = enemyText()
+        updateBars()
+        floatDamage(dmg, at: enemyFighter.center, color: UIColor(red: 0.75, green: 0.95, blue: 0.6, alpha: 1))
     }
 
     @objc private func doGuard() {

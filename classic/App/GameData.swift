@@ -17,6 +17,10 @@ struct PetInfo {
     let level: Int
     let hp: Int
     let mp: Int
+    let icon: Int
+    let attackMin: Int
+    let attackMax: Int
+    let grow: Int
 }
 
 /// 怪物配置一行（来自 reference305/monsters.json）
@@ -138,7 +142,11 @@ final class GameData {
                                quality: o["quality"] as? String ?? "",
                                level: o["level"] as? Int ?? 1,
                                hp: o["hp"] as? Int ?? 0,
-                               mp: o["mp"] as? Int ?? 0)
+                               mp: o["mp"] as? Int ?? 0,
+                               icon: o["icon"] as? Int ?? 0,
+                               attackMin: o["attackMin"] as? Int ?? 1,
+                               attackMax: o["attackMax"] as? Int ?? 2,
+                               grow: o["grow"] as? Int ?? 0)
             }
         }
         if let data = try? Data(contentsOf: d.appendingPathComponent("monsters.json")),
@@ -241,6 +249,8 @@ final class PlayerModel {
     private(set) var bag: [(id: Int, count: Int)] = []
     /// 已装备：槽位名 -> 物品 id
     private(set) var equipped: [String: Int] = [:]
+    /// 出战宠物下标（-1 = 不带）
+    var activePetIndex = 0
 
     private let saveKey = "wol.save.v1"
 
@@ -269,6 +279,12 @@ final class PlayerModel {
             }
         }
         save()
+    }
+
+    /// 出战的那只宠物
+    var activePet: PetInfo? {
+        guard activePetIndex >= 0, activePetIndex < pets.count else { return nil }
+        return pets[activePetIndex]
     }
 
     /// 身上的装备战力合计
@@ -343,6 +359,7 @@ final class PlayerModel {
         yuanbao = d["yuanbao"] as? Int ?? yuanbao
         if let list = d["defeated"] as? [String] { defeated = Set(list) }
         if let eq = d["equipped"] as? [String: Int] { equipped = eq }
+        if let ap = d["activePet"] as? Int { activePetIndex = ap }
         if let list = d["bag"] as? [String] {
             bag = list.compactMap { s in
                 let parts = s.split(separator: ":")
@@ -361,6 +378,7 @@ final class PlayerModel {
             "defeated": Array(defeated),
             "bag": bag.map { "\($0.id):\($0.count)" },
             "equipped": equipped,
+            "activePet": activePetIndex,
         ]
         UserDefaults.standard.set(d, forKey: saveKey)
     }

@@ -79,10 +79,11 @@ enum PanelDynamics {
         }
     }
 
-    /// 宠物面板（52）：名下宠物
+    /// 宠物面板（52）：名下宠物，出战的那只标星
     static func petRows() -> [Row] {
-        PlayerModel.shared.pets.map { p in
-            Row(left: p.name, right: "Lv \(p.level)", tag: p.quality)
+        let act = PlayerModel.shared.activePetIndex
+        return PlayerModel.shared.pets.enumerated().map { (i, p) in
+            Row(left: (i == act ? "★ " : "") + p.name, right: "Lv \(p.level)", tag: p.quality)
         }
     }
 
