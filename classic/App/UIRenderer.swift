@@ -96,7 +96,7 @@ enum UIRenderer {
         let img = r.image { ctx in
             UIColor(red: 0.10, green: 0.09, blue: 0.08, alpha: 1).setFill()
             ctx.fill(CGRect(origin: .zero, size: screen))
-            draw(node: root, ox: 0, oy: 0, in: ctx.cgContext, state: RenderState())
+            draw(node: root, uiID: uiID, ox: 0, oy: 0, in: ctx.cgContext, state: RenderState())
         }
         var lists: [PanelDynamics.ListContent] = []
         if let l = PanelDynamics.makeList(uiID: uiID, root: root) { lists.append(l) }
@@ -217,7 +217,7 @@ enum UIRenderer {
         }
     }
 
-    static func draw(node: UINode, ox: CGFloat, oy: CGFloat, in cg: CGContext, state: RenderState) {
+    static func draw(node: UINode, uiID: Int, ox: CGFloat, oy: CGFloat, in cg: CGContext, state: RenderState) {
         let f = node.frame
         let ax = ox + f.minX, ay = oy + f.minY
         let rect = CGRect(x: ax, y: ay, width: f.width, height: f.height)
@@ -253,20 +253,21 @@ enum UIRenderer {
 
         if (node.type == 4 || node.type == 5), let text = node.text, !text.isEmpty {
             if state.claim(rect) {
+                let shown = PanelDynamics.override(uiID: uiID, x: ax, y: ay, text: text) ?? text
                 let col = node.textColors.isEmpty ? UIColor.white : color(node.textColors[0])
                 let attrs: [NSAttributedString.Key: Any] = [
                     .font: UIFont.systemFont(ofSize: 12),
                     .foregroundColor: col
                 ]
-                let size = (text as NSString).size(withAttributes: attrs)
-                (text as NSString).draw(at: CGPoint(x: ax + (rect.width - size.width) / 2,
-                                                    y: ay + (rect.height - size.height) / 2),
-                                        withAttributes: attrs)
+                let size = (shown as NSString).size(withAttributes: attrs)
+                (shown as NSString).draw(at: CGPoint(x: ax + (rect.width - size.width) / 2,
+                                                     y: ay + (rect.height - size.height) / 2),
+                                         withAttributes: attrs)
             }
         }
 
         for c in node.children {
-            draw(node: c, ox: ax, oy: ay, in: cg, state: state)
+            draw(node: c, uiID: uiID, ox: ax, oy: ay, in: cg, state: state)
         }
     }
 }

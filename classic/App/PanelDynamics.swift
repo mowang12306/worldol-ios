@@ -29,6 +29,40 @@ enum PanelDynamics {
         }
     }
 
+    /// 面板里写死的示例文字要换成人物身上真实的数据，按控件坐标覆盖
+    static func override(uiID: Int, x: CGFloat, y: CGFloat, text: String) -> String? {
+        let k = (Int(x.rounded()), Int(y.rounded()))
+        let p = PlayerModel.shared
+        if uiID == 3 {
+            switch k {
+            case (50, 57): return p.name
+            case (50, 82): return "Lv\(p.level) 战士"
+            case (210, 167): return "\(p.hp)/\(p.hpMax)"
+            case (210, 189): return "\(p.mp)/\(p.mpMax)"
+            case (211, 211): return "\(p.exp)/\(p.expNext)"
+            default: return nil
+            }
+        }
+        if uiID == 32 {
+            switch text {
+            case "120": return "\(p.sp)"
+            case "20": return "\(p.learned.count)"
+            default: return nil
+            }
+        }
+        if uiID == 52 {
+            // 宠物面板顶上的宠物数据，取列表中第一只
+            guard let pet = p.pets.first else { return nil }
+            switch text {
+            case "朝比奈实久留": return pet.name
+            case "124": return "\(pet.level)"
+            case "92": return "\(pet.hp)"
+            default: return nil
+            }
+        }
+        return nil
+    }
+
     /// 技能面板（32）：已学技能列表
     static func skillRows() -> [Row] {
         PlayerModel.shared.learned.map { (s, lv) in

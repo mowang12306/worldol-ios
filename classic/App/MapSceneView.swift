@@ -9,7 +9,7 @@ final class MapSceneViewController: UIViewController {
     init(mapID: String) {
         self.mapID = mapID
         super.init(nibName: nil, bundle: nil)
-        title = "地图 \(mapID)"
+        title = "\(MapRenderer.name(mapID: mapID)) \(mapID)"
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -29,7 +29,7 @@ final class MapSceneViewController: UIViewController {
         s.onSwitchMap = { [weak self] id in self?.show(mapID: id) }
         view.addSubview(s)
         scene = s
-        title = "地图 \(mapID)"
+        title = "\(MapRenderer.name(mapID: mapID)) \(mapID)"
     }
 
     private func show(mapID id: String) {
@@ -49,6 +49,7 @@ final class MapSceneView: UIView {
     private let imageView = UIImageView()
     private let hud = UILabel()
     private var character: CharacterView?
+    private var monsters: [CharacterView] = []
     private let bar = UIStackView()
     private let bar2 = UIStackView()
     private let spriteBar = UIStackView()
@@ -64,10 +65,50 @@ final class MapSceneView: UIView {
     @objc private func handleTap(_ g: UITapGestureRecognizer) {
         guard let hero = character, let img = imageView.image else { return }
         let p = g.location(in: imageView)
+        // 先看有没有点到怪：点到就开打
+        for m in monsters {
+            let r = m.frame.insetBy(dx: -8, dy: -8)
+            if r.contains(p) {
+                fight(monster: m)
+                return
+            }
+        }
         let clamped = CGPoint(x: min(max(p.x, 0), img.size.width - 1),
                               y: min(max(p.y, 0), img.size.height - 1))
         hero.walk(to: clamped)
         updateHUD()
+    }
+
+    /// 在地图上撒几只怪，位置和种类由地图号决定，切回同一张图还是那几只
+    private func spawnMonsters(on image: UIImage) {
+        monsters.forEach { $0.removeFromSuperview() }
+        monsters.removeAll()
+        let ids = SpriteCatalog.ids
+        guard !ids.isEmpty else { return }
+        var seed = 7
+        for ch in mapID.unicodeScalars { seed = (seed &* 31 &+ Int(ch.value)) & 0xFFFF }
+        let w = image.size.width, h = image.size.height
+        for i in 0..<3 {
+            let pick = ids[(seed &+ i &* 977) % ids.count]
+            let fx = w * (0.32 + CGFloat((seed &+ i &* 37) % 40) / 100)
+            let fy = h * (0.38 + CGFloat((seed &+ i &* 53) % 26) / 100)
+            let m = CharacterView(spriteID: pick, feet: CGPoint(x: fx, y: fy))
+            imageView.addSubview(m)
+            monsters.append(m)
+        }
+    }
+
+    private func fight(monster: CharacterView) {
+        guard let hero = character else { return }
+        let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: monster.spriteID,
+                                      place: "\(MapRenderer.name(mapID: mapID))")
+        vc.onFinish = { [weak self, weak monster] win in
+            guard win, let m = monster else { return }
+            self?.monsters.removeAll { $0 === m }
+            m.removeFromSuperview()
+            self?.updateHUD()
+        }
+        window?.rootViewController?.present(vc, animated: true)
     }
 
     @objc private func prevSprite() { shiftSprite(-1) }
@@ -110,9 +151,17 @@ final class MapSceneView: UIView {
 
     @objc private func startBattle() {
         guard let hero = character else { return }
+        if let near = monsters.min(by: { a, b in
+            hypot(a.feet.x - hero.feet.x, a.feet.y - hero.feet.y) <
+            hypot(b.feet.x - hero.feet.x, b.feet.y - hero.feet.y)
+        }) {
+            fight(monster: near)
+            return
+        }
         let ids = SpriteCatalog.ids.filter { $0 != hero.spriteID }
         let enemy = ids.isEmpty ? "200" : ids[Int.random(in: 0..<ids.count)]
-        let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: enemy, place: "野外遭遇")
+        let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: enemy,
+                                      place: MapRenderer.name(mapID: mapID))
         window?.rootViewController?.present(vc, animated: true)
     }
 
@@ -180,8 +229,9 @@ final class MapSceneView: UIView {
             scrollView.addGestureRecognizer(tap)
 
             let info = MapRenderer.info(mapID: mapID)
-            hud.text = "  地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件"
+            hud.text = "  \(MapRenderer.name(mapID: mapID)) · 地图 \(mapID) · \(Int(img.size.width))×\(Int(img.size.height)) · \(info.objects) 物件"
             buildBars()
+            spawnMonsters(on: img)
             updateHUD()
         } else {
             hud.text = "  地图资源缺失"
@@ -306,6 +356,23 @@ enum MapRenderer {
         let url = dir.appendingPathComponent("\(mapID).json")
         guard let data = try? Data(contentsOf: url) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    private static var nameCache: [String: String]?
+
+    /// 地图名（来自 base/mapNames.json，没收录的退回「野外」）
+    static func name(mapID: String) -> String {
+        if nameCache == nil {
+            var t: [String: String] = [:]
+            if let u = Bundle.main.url(forResource: "gamedata", withExtension: nil, subdirectory: "Assets")?
+                .appendingPathComponent("mapnames.json"),
+               let d = try? Data(contentsOf: u),
+               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] {
+                for (k, v) in o { if let s = v as? String { t[k] = s } }
+            }
+            nameCache = t
+        }
+        return nameCache?[mapID] ?? "野外"
     }
 
     static func info(mapID: String) -> Info {

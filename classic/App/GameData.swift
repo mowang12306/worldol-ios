@@ -67,6 +67,12 @@ final class PlayerModel {
     var name = "无名"
     var level = 124
     var sp = 120
+    var hp = 1860
+    var hpMax = 1860
+    var mp = 640
+    var mpMax = 640
+    var exp = 1240
+    var expNext = 3200
 
     /// 已学技能（技能, 当前等级）
     private(set) var learned: [(SkillInfo, Int)] = []

@@ -169,6 +169,9 @@ final class BattleViewController: UIViewController {
     private let enemySprite: String
     private let placeName: String
 
+    /// 打完/逃跑的回调（true = 胜利）
+    var onFinish: ((Bool) -> Void)?
+
     private let hero = PlayerModel.shared
     private var heroHP = 1860
     private var heroHPMax = 1860
@@ -343,6 +346,7 @@ final class BattleViewController: UIViewController {
     }
 
     @objc private func flee() {
+        onFinish?(false)
         dismiss(animated: true)
     }
 
@@ -369,6 +373,7 @@ final class BattleViewController: UIViewController {
         l.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY * 0.7)
         view.addSubview(l)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) {
+            self.onFinish?(true)
             self.dismiss(animated: true)
         }
     }
