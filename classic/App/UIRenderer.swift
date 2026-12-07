@@ -106,8 +106,7 @@ enum UIRenderer {
         cg.draw(img, in: CGRect(x: p.x, y: p.y, width: CGFloat(img.width), height: CGFloat(img.height)))
     }
 
-    private static func drawBox(_ cg: CGContext, rect: CGRect, colors: [Int],
-                                setID: Int?, top: Int, bottom: Int) {
+    private static func drawBox(_ cg: CGContext, rect: CGRect, colors: [Int]) {
         guard !colors.isEmpty, rect.width > 0, rect.height > 0 else { return }
         var x = rect.minX, y = rect.minY, w = rect.width, h = rect.height
         var band = false
@@ -128,30 +127,71 @@ enum UIRenderer {
             color(colors[0]).setFill()
             cg.fill(CGRect(x: x, y: y, width: w, height: h))
         }
-        guard let sid = setID, let set = ImageSetRes.get(sid) else { return }
-        if band {
-            if let t = set.frame(top) {
-                var xx = rect.minX + 8
-                while xx < rect.maxX - 8 {
-                    cg.draw(t, in: CGRect(x: xx, y: rect.minY, width: CGFloat(t.width), height: CGFloat(t.height)))
-                    xx += CGFloat(max(1, t.width))
-                }
-            }
-            if let b = set.frame(bottom) {
-                var xx = rect.minX + 8
-                while xx < rect.maxX - 8 {
-                    cg.draw(b, in: CGRect(x: xx, y: rect.maxY - CGFloat(b.height), width: CGFloat(b.width), height: CGFloat(b.height)))
-                    xx += CGFloat(max(1, b.width))
-                }
+        guard band, colors.count >= 5 else { return }
+
+        // colors = [内底色, -图集id, 上角帧, 侧边帧, 上横条帧, 下角帧, 中段帧, 下横条帧]
+        let setID = -colors[1]
+        let topCorner = colors[2], side = colors[3], topBand = colors[4]
+        var botCorner = topCorner, mid = side, botBand = topBand
+        if colors.count >= 8 {
+            botCorner = colors[5]; mid = colors[6]; botBand = colors[7]
+        }
+        guard let set = ImageSetRes.get(setID) else { return }
+        let x0 = x, y0 = y, x1 = x + w, y1 = y + h
+
+        if let t = set.frame(topBand) {
+            var xx = x0 + 8
+            while xx < x1 - 8 {
+                cg.draw(t, in: CGRect(x: xx, y: y0, width: CGFloat(t.width), height: CGFloat(t.height)))
+                xx += CGFloat(max(1, t.width))
             }
         }
-        if top >= 0, let f = set.frame(top) {
-            blit(cg, f, x: rect.minX, y: rect.minY, w: 0, h: 0, anchor: 20)
-            blit(cg, f, x: rect.maxX, y: rect.minY, w: 0, h: 0, anchor: 24)
+        if let b = set.frame(botBand) {
+            var xx = x0 + 8
+            while xx < x1 - 8 {
+                cg.draw(b, in: CGRect(x: xx, y: y1 - CGFloat(b.height),
+                                      width: CGFloat(b.width), height: CGFloat(b.height)))
+                xx += CGFloat(max(1, b.width))
+            }
         }
-        if bottom >= 0, let f = set.frame(bottom) {
-            blit(cg, f, x: rect.minX, y: rect.maxY, w: 0, h: 0, anchor: 36)
-            blit(cg, f, x: rect.maxX, y: rect.maxY, w: 0, h: 0, anchor: 40)
+        if let s = set.frame(side) {
+            let m = mid >= 0 ? set.frame(mid) : nil
+            var yy = y0 + 8
+            let cy = y0 + h / 2
+            var doneMid = false
+            while yy < y1 - 8 {
+                var f = s
+                if !doneMid, yy >= cy, let mm = m {
+                    f = mm
+                    doneMid = true
+                }
+                let fh = CGFloat(max(1, f.height))
+                cg.draw(f, in: CGRect(x: x0, y: yy, width: CGFloat(f.width), height: fh))
+                cg.draw(f, in: CGRect(x: x1 - CGFloat(f.width), y: yy, width: CGFloat(f.width), height: fh))
+                yy += fh
+            }
+        }
+        if let t = set.frame(topCorner) {
+            let tw = CGFloat(t.width), th = CGFloat(t.height)
+            cg.draw(t, in: CGRect(x: x0, y: y0, width: tw, height: th))
+            cg.saveGState()
+            cg.translateBy(x: x1, y: y0)
+            cg.scaleBy(x: -1, y: 1)
+            cg.draw(t, in: CGRect(x: 0, y: 0, width: tw, height: th))
+            cg.restoreGState()
+        }
+        if let b = set.frame(botCorner) {
+            let bw = CGFloat(b.width), bh = CGFloat(b.height)
+            cg.saveGState()
+            cg.translateBy(x: x0, y: y1)
+            cg.scaleBy(x: 1, y: -1)
+            cg.draw(b, in: CGRect(x: 0, y: 0, width: bw, height: bh))
+            cg.restoreGState()
+            cg.saveGState()
+            cg.translateBy(x: x1, y: y1)
+            cg.scaleBy(x: -1, y: -1)
+            cg.draw(b, in: CGRect(x: 0, y: 0, width: bw, height: bh))
+            cg.restoreGState()
         }
     }
 
@@ -163,9 +203,9 @@ enum UIRenderer {
         switch node.type {
         case 50, 51, 52, 53:
             if let ld = node.lineData {
-                drawBox(cg, rect: rect, colors: ld.colors, setID: ld.set, top: ld.top, bottom: ld.bottom)
+                drawBox(cg, rect: rect, colors: ld.colors)
             } else if let ct = node.colorTable {
-                drawBox(cg, rect: rect, colors: ct, setID: nil, top: -1, bottom: -1)
+                drawBox(cg, rect: rect, colors: ct)
             }
         case 7:
             if let bg = node.bgColor {
