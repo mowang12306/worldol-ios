@@ -589,10 +589,13 @@ final class BattleViewController: UIViewController {
         let p = PlayerModel.shared
         p.exp += gain
         p.coin += Int.random(in: 3...12)
+        // 升级按原版经验表（1~97 级）走，技能点也按表给
         while p.exp >= p.expNext && p.level < 200 {
             p.exp -= p.expNext
-            p.level += 1
-            p.expNext = Int(Double(p.expNext) * 1.25)
+            let up = p.level + 1
+            p.level = up
+            p.sp += GameData.shared.spOnUpgrade(to: up)
+            p.expNext = GameData.shared.expNeed(level: up)
             p.hpMax += 120
             p.mpMax += 40
             p.hp = p.hpMax

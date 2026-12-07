@@ -35,6 +35,8 @@ struct MonsterInfo {
     let def: Int
     let speed: Int
     let hit: Int
+    /// 原版 icon1（对应 ani2 的 sprite_<icon>.spr）
+    let sprite: String
 
     var expReward: Int { max(8, level * 6 + hp / 20) }
 }
@@ -126,6 +128,9 @@ final class GameData {
     private(set) var items: [ItemInfo] = []
     private(set) var npcsByMap: [String: [NpcInfo]] = [:]
     private(set) var worldAreas: [WorldArea] = []
+    /// 升级经验曲线（expcurve/levels.json：1~97 级）
+    private(set) var expNeeds: [Int: Int] = [:]
+    private(set) var spOnUp: [Int: Int] = [:]
 
     private init() {
         load()
@@ -169,14 +174,15 @@ final class GameData {
                 guard let name = o["name"] as? String, !name.isEmpty else { return nil }
                 return MonsterInfo(id: o["id"] as? Int ?? 0,
                                    name: name,
-                                   level: o["lv"] as? Int ?? 1,
-                                   hp: o["hp"] as? Int ?? 100,
-                                   mp: o["mp"] as? Int ?? 0,
+                                   level: o["level"] as? Int ?? 1,
+                                   hp: o["hpMax"] as? Int ?? 100,
+                                   mp: o["mpMax"] as? Int ?? 0,
                                    atkMin: o["atkMin"] as? Int ?? 1,
                                    atkMax: o["atkMax"] as? Int ?? 1,
-                                   def: o["def"] as? Int ?? 0,
-                                   speed: o["spd"] as? Int ?? 100,
-                                   hit: o["hit"] as? Int ?? 60)
+                                   def: o["def_str"] as? Int ?? 0,
+                                   speed: o["speed"] as? Int ?? 100,
+                                   hit: o["hitrate"] as? Int ?? 60,
+                                   sprite: String(describing: o["icon1"] ?? ""))
             }
         }
         loadNpcs(d)
@@ -190,6 +196,14 @@ final class GameData {
                     return WorldEntry(id: id, name: nm, desc: e["desc"] as? String ?? "")
                 }
                 return ents.isEmpty ? nil : WorldArea(area: area, entries: ents)
+            }
+        }
+        if let data = try? Data(contentsOf: d.appendingPathComponent("expcurve.json")),
+           let arr = (try? JSONSerialization.jsonObject(with: data)) as? [[String: Any]] {
+            for o in arr {
+                guard let lv = o["level"] as? Int, let need = o["need"] as? Int else { continue }
+                expNeeds[lv] = need
+                spOnUp[lv] = o["sp"] as? Int ?? 0
             }
         }
         if let data = try? Data(contentsOf: d.appendingPathComponent("items.json")),
@@ -227,6 +241,39 @@ final class GameData {
         npcsByMap = out
     }
 
+    /// 从 level 升到 level+1 需要多少经验（表里没有就按上一级 ×1.25 兜底）
+    func expNeed(level: Int) -> Int {
+        if let v = expNeeds[level], v > 0 { return v }
+        let last = expNeeds.keys.max() ?? 1
+        if level > last {
+            let base = Double(expNeeds[last] ?? 200)
+            return Int(base * pow(1.18, Double(level - last)))
+        }
+        return 200
+    }
+
+    /// 升到 level 时给多少技能点
+    func spOnUpgrade(to level: Int) -> Int {
+        spOnUp[level] ?? (level <= 1 ? 10 : 10 + level * 5)
+    }
+
+    /// 地图难度：优先从世界地图地名里的“（30级）”取，没有就按地图号估
+    func mapLevel(mapID: String) -> Int {
+        for a in worldAreas {
+            for e in a.entries where String(e.id) == mapID {
+                if let r = e.name.range(of: "（\\d+级）", options: .regularExpression) {
+                    let digits = e.name[r].filter { $0.isNumber }
+                    if let v = Int(digits), v > 0 { return v }
+                }
+                if let r = e.name.range(of: "LV\\d+", options: .regularExpression) {
+                    let digits = e.name[r].filter { $0.isNumber }
+                    if let v = Int(digits), v > 0 { return v }
+                }
+            }
+        }
+        return 8 + (abs(Int(mapID) ?? 1) % 60) * 2
+    }
+
     func item(id: Int) -> ItemInfo? {
         items.first { $0.id == id }
     }
@@ -239,7 +286,7 @@ final class GameData {
     func monster(mapID: String, index: Int, mapSeed: Int) -> MonsterInfo? {
         guard !monsters.isEmpty else { return nil }
         let seed = (Int(mapID) ?? 0) &* 7919 &+ mapSeed &+ index &* 131
-        let base = 8 + (abs(Int(mapID) ?? 1) % 60) * 2
+        let base = mapLevel(mapID: mapID)
         let lo = max(1, base - 10)
         let hi = base + 14
         let band = monsters.filter { $0.level >= lo && $0.level <= hi }
@@ -282,6 +329,7 @@ final class PlayerModel {
 
     private init() {
         load()
+        if expNext <= 0 { expNext = GameData.shared.expNeed(level: level) }
         buildLearned()
         buildPets()
         if bag.isEmpty { seedBag() }

@@ -116,11 +116,15 @@ final class MapSceneView: UIView {
             let pick = ids[(seed &+ i &* 977) % ids.count]
             let fx = w * (0.32 + CGFloat((seed &+ i &* 37) % 40) / 100)
             let fy = h * (0.38 + CGFloat((seed &+ i &* 53) % 26) / 100)
-            let m = CharacterView(spriteID: pick, feet: CGPoint(x: fx, y: fy))
+            // 优先用怪物表里的原版 icon1 当外观，包内没有这张精灵才退回随机
+            let info = GameData.shared.monster(mapID: mapID, index: i, mapSeed: seed)
+            var sprite = pick
+            if let ic = info?.sprite, !ic.isEmpty, SpriteCatalog.ids.contains(ic) { sprite = ic }
+            let m = CharacterView(spriteID: sprite, feet: CGPoint(x: fx, y: fy))
             imageView.addSubview(m)
             monsters.append(m)
             monsterKeys[ObjectIdentifier(m)] = key
-            if let info = GameData.shared.monster(mapID: mapID, index: i, mapSeed: seed) {
+            if let info = info {
                 monsterInfo[ObjectIdentifier(m)] = info
             }
         }
