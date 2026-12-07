@@ -51,6 +51,7 @@ final class MapSceneView: UIView {
     private var character: CharacterView?
     private var monsters: [CharacterView] = []
     private var monsterKeys: [ObjectIdentifier: String] = [:]
+    private var monsterInfo: [ObjectIdentifier: MonsterInfo] = [:]
     private let bar = UIStackView()
     private let bar2 = UIStackView()
     private let spriteBar = UIStackView()
@@ -99,12 +100,16 @@ final class MapSceneView: UIView {
             imageView.addSubview(m)
             monsters.append(m)
             monsterKeys[ObjectIdentifier(m)] = key
+            if let info = GameData.shared.monster(mapID: mapID, index: i, mapSeed: seed) {
+                monsterInfo[ObjectIdentifier(m)] = info
+            }
         }
     }
 
     private func fight(monster: CharacterView) {
         guard let hero = character else { return }
         let vc = BattleViewController(heroSprite: hero.spriteID, enemySprite: monster.spriteID,
+                                      monster: monsterInfo[ObjectIdentifier(monster)],
                                       place: "\(MapRenderer.name(mapID: mapID))")
         let key = monsterKeys[ObjectIdentifier(monster)]
         vc.onFinish = { [weak self, weak monster] win in
@@ -508,5 +513,6 @@ enum MapRenderer {
         return nil
     }
 }
+
 
 

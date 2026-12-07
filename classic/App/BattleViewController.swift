@@ -168,6 +168,7 @@ final class BattleViewController: UIViewController {
     private let heroSprite: String
     private let enemySprite: String
     private let placeName: String
+    private let monster: MonsterInfo?
 
     /// 打完/逃跑的回调（true = 胜利）
     var onFinish: ((Bool) -> Void)?
@@ -190,11 +191,16 @@ final class BattleViewController: UIViewController {
     private let buttons = UIStackView()
     private var busy = false
 
-    init(heroSprite: String, enemySprite: String, place: String) {
+    init(heroSprite: String, enemySprite: String, monster: MonsterInfo?, place: String) {
         self.heroSprite = heroSprite
         self.enemySprite = enemySprite
+        self.monster = monster
         self.placeName = place
         super.init(nibName: nil, bundle: nil)
+        if let mo = monster {
+            enemyHP = mo.hp
+            enemyHPMax = mo.hp
+        }
         let m = PlayerModel.shared
         heroHP = m.hp
         heroHPMax = m.hpMax
@@ -257,7 +263,7 @@ final class BattleViewController: UIViewController {
         view.addSubview(buttons)
 
         refreshHeroLabel()
-        enemyNameLabel.text = "\(placeName)\n\(enemyHP)/\(enemyHPMax)"
+        enemyNameLabel.text = enemyText()
         logLabel.text = "遭遇战斗"
     }
 
@@ -282,6 +288,33 @@ final class BattleViewController: UIViewController {
     }
 
     // MARK: - 状态
+
+    private func enemyText() -> String {
+        let nm = monster.map { "\($0.name) Lv\($0.level)" } ?? placeName
+        return "\(nm)\n\(BattleViewController.fmt(enemyHP))/\(BattleViewController.fmt(enemyHPMax))"
+    }
+
+    private static func fmt(_ v: Int) -> String {
+        if v >= 100_000_000 { return String(format: "%.1f亿", Double(v) / 100_000_000) }
+        if v >= 10_000 { return String(format: "%.1f万", Double(v) / 10_000) }
+        return "\(v)"
+    }
+
+    /// 打怪伤害：按对方血量比例算，人物等级相对怪物等级越高越痛
+    private func heroDamage() -> Int {
+        let ml = max(1, monster?.level ?? hero.level)
+        let ratio = min(2.2, max(0.35, Double(hero.level) / Double(ml)))
+        let pct = Double.random(in: 0.12...0.26) * ratio
+        return max(1, Int(Double(enemyHPMax) * pct))
+    }
+
+    private func enemyDamage(guarded: Bool) -> Int {
+        let ml = max(1, monster?.level ?? hero.level)
+        let ratio = min(1.8, max(0.4, Double(ml) / Double(max(1, hero.level))))
+        var pct = Double.random(in: 0.05...0.12) * ratio
+        if guarded { pct /= 3 }
+        return max(1, Int(Double(heroHPMax) * pct))
+    }
 
     private func refreshHeroLabel() {
         heroNameLabel.text = "\(hero.name)  Lv\(hero.level)\n\(heroHP)/\(heroHPMax)   MP \(heroMP)/\(heroMPMax)"
@@ -387,7 +420,7 @@ final class BattleViewController: UIViewController {
             return
         }
 
-        let dmg = Int.random(in: 60...110) + lv * 6
+        let dmg = Int(Double(heroDamage()) * 1.35)
         logLabel.text = "\(sk.name) Lv\(lv) 造成 \(dmg) 伤害"
         heroFighter.playOnce(heroFighter.attackAnim) { [weak self] in
             self?.heroFighter.play(self?.heroFighter.idleAnim ?? 0)
@@ -397,7 +430,7 @@ final class BattleViewController: UIViewController {
             self.heroFighter.lunge(dx: 16)
             self.enemyFighter.flashHit()
             self.enemyHP = max(0, self.enemyHP - dmg)
-            self.enemyNameLabel.text = "\(self.placeName)\n\(self.enemyHP)/\(self.enemyHPMax)"
+            self.enemyNameLabel.text = self.enemyText()
             self.floatDamage(dmg, at: self.enemyFighter.center,
                              color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
         }
@@ -413,7 +446,7 @@ final class BattleViewController: UIViewController {
         enemyFighter.die { [weak self] in
             guard let self = self else { return }
             self.syncModel()
-            let gain = Int.random(in: 60...140) + self.enemyHPMax / 4
+            let gain = self.monster?.expReward ?? (Int.random(in: 60...140))
             let before = PlayerModel.shared.level
             self.settle(exp: gain)
             let up = PlayerModel.shared.level > before
@@ -448,7 +481,7 @@ final class BattleViewController: UIViewController {
     @objc private func doAttack() {
         guard !busy else { return }
         busy = true
-        let dmg = Int.random(in: 52...96)
+        let dmg = heroDamage()
         logLabel.text = "\(hero.name) 攻击，造成 \(dmg) 伤害"
         heroFighter.playOnce(heroFighter.attackAnim) { [weak self] in
             self?.heroFighter.play(self?.heroFighter.idleAnim ?? 0)
@@ -458,7 +491,7 @@ final class BattleViewController: UIViewController {
             self.heroFighter.lunge(dx: 16)
             self.enemyFighter.flashHit()
             self.enemyHP = max(0, self.enemyHP - dmg)
-            self.enemyNameLabel.text = "\(self.placeName)\n\(self.enemyHP)/\(self.enemyHPMax)"
+            self.enemyNameLabel.text = self.enemyText()
             self.floatDamage(dmg, at: self.enemyFighter.center, color: UIColor(red: 1, green: 0.85, blue: 0.4, alpha: 1))
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) { [weak self] in
@@ -481,8 +514,7 @@ final class BattleViewController: UIViewController {
     }
 
     private func enemyTurn(guarded: Bool = false) {
-        var dmg = Int.random(in: 24...48)
-        if guarded { dmg /= 3 }
+        let dmg = enemyDamage(guarded: guarded)
         enemyFighter.playOnce(enemyFighter.attackAnim) { [weak self] in
             self?.enemyFighter.play(self?.enemyFighter.idleAnim ?? 0)
         }
@@ -547,6 +579,8 @@ final class BattleViewController: UIViewController {
 
     override var prefersStatusBarHidden: Bool { true }
 }
+
+
 
 
 
